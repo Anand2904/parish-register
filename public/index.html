@@ -1895,7 +1895,7 @@ function memberRow(m){
   </fieldset>`;
 }
 function memberGroupsField(id, m){
-  if (!groupsActive().length) return "";
+  if (!groupsActive().length) return `<div class="field wide"><span class="muted" style="font-size:.78rem"><b>Parish groups:</b> all parish groups are archived. Restore them on the <a href="#groups" data-act="close-dialog">Groups</a> page (Edit groups, then Restore) to add members here.</span></div>`;
   if (!S.editing) return `<div class="field wide"><span class="muted" style="font-size:.78rem"><b>Parish groups:</b> add this member to ${esc(groupsActive()[0].name)} and other groups with Edit family once the family has been approved.</span></div>`;
   const mine = activeGroupsOf(m.id);
   const rows = groupsActive().map(g=>{ const x = mine.find(y=>y.groupId===g.id); return `<div class="m-grp-row" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0">
