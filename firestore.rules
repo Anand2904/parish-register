@@ -72,11 +72,11 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // Issued certificates: anyone working in the register issues them under their own name;
-    // only admins can cancel one; none are ever deleted.
+    // Issued certificates: staff request them (as approval requests); only an admin who approves
+    // can create the certificate record, under their own name; only admins cancel; none are deleted.
     match /certificates/{id} {
       allow read: if isStaff();
-      allow create: if isStaff() && request.resource.data.issuedBy == request.auth.uid;
+      allow create: if isAdmin() && request.resource.data.issuedBy == request.auth.uid;
       allow update: if isAdmin();
       allow delete: if false;
     }

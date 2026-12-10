@@ -52,8 +52,10 @@ await t("staff uses counter", staff.doc("counters/receipts-2026").set({last:1}),
 const fake = ctx("f1","officialholyeucharist@gmail.com", false);
 await t("unverified owner email is not admin", fake.doc("users/f1").set({email:"officialholyeucharist@gmail.com", role:"admin"}), false);
 // remove access
-await t("staff issues certificate as self", staff.doc("certificates/c1").set({serial:"BAP/2026/0001", issuedBy:"s1"}), true);
-await t("staff cannot forge certificate issuer", staff.doc("certificates/c2").set({serial:"BAP/2026/0002", issuedBy:"o1"}), false);
+await t("staff cannot issue a certificate directly", staff.doc("certificates/c0").set({serial:"BAP/2026/0001", issuedBy:"s1"}), false);
+await t("staff requests a certificate for approval", staff.doc("requests/rc1").set({type:"cert", requestedBy:"s1"}), true);
+await t("admin issues certificate as self", adminDb.doc("certificates/c1").set({serial:"BAP/2026/0001", issuedBy:"o1"}), true);
+await t("admin cannot forge certificate issuer", adminDb.doc("certificates/c2").set({serial:"BAP/2026/0002", issuedBy:"s1"}), false);
 await t("staff cannot cancel certificate", staff.doc("certificates/c1").update({cancelled:true}), false);
 await t("admin cancels certificate", adminDb.doc("certificates/c1").update({cancelled:true}), true);
 await t("certificate cannot be deleted", adminDb.doc("certificates/c1").delete(), false);

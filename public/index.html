@@ -1421,8 +1421,9 @@ function vCertificates(){
     </div>
     ${c.m && S.isAdmin && def.fields.some(fd=>fd.save) ? `<label class="check"><input type="checkbox" id="cert-save" ${S.certSave?"checked":""}> Also save these sacrament details to ${esc(c.m.name)}'s record</label>` : ""}
     <p class="err" id="cert-err" hidden></p>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="primary" type="submit" ${S.certBusy?"disabled":""}>Issue certificate (PDF)</button><span class="muted" style="font-size:.8rem">A serial number is given and the certificate is recorded below.</span></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="primary" type="submit" ${S.certBusy?"disabled":""}>${selfApprove()?"Issue certificate now (PDF)":"Send for approval"}</button><span class="muted" style="font-size:.8rem">${selfApprove()?"You are the only approver, so it is issued at once with a serial number.":"The parish priest approves it; then it gets a serial number and the PDF is issued."}</span></div>
   </form>` : ""}
+  ${(()=>{ const pc = pendingReqs().filter(r=>r.type==="cert"); return pc.length ? `<div class="panel" style="display:grid;gap:8px;border-color:var(--warn)"><h3>Waiting for approval (${pc.length})</h3><div class="list">${pc.map(r=>{ const w = Date.now()-Date.parse(r.requestedAt), cl = ageClass(w); return `<div><div class="grow"><b>${esc(r.certTitle)}</b> · ${esc(r.name)}<div class="muted" style="font-size:.8rem">${esc(r.familyCode||"")}${r.purpose?` · ${esc(r.purpose)}`:""} · requested by ${esc(nameOf(r.requestedBy))}</div></div><span class="chip ${cl==="ok"?"off":cl}">Waiting ${dur(w)}</span>${canDecide(r)?`<a class="btn small" href="#approvals" style="text-decoration:none">Review</a>`:""}</div>`; }).join("")}</div></div>` : ""; })()}
   <div style="display:grid;gap:10px"><div class="section-head"><h3>Issued certificates (${S.certs.length})</h3>
     <div class="search"><select id="cert-reg-type" style="width:auto"><option value="">All types</option>${CERTS.map(x=>`<option value="${x.id}"${x.id===S.certRegType?" selected":""}>${esc(x.title)}</option>`).join("")}</select><input id="cert-reg-q" type="search" placeholder="Serial, name or card no." value="${esc(S.certRegQ)}"></div></div>
     <div class="tbl-wrap"><table><thead><tr><th>Serial</th><th>Certificate</th><th>Name</th><th>Family</th><th>Purpose</th><th>Issued</th><th>By</th><th></th></tr></thead><tbody>
@@ -1446,7 +1447,7 @@ async function nextSerial(prefix, yr){
   }
   throw {message:"busy"};
 }
-async function certPdf(def, v, serial, issuedAt, duplicate){
+async function certPdf(def, v, serial, issuedAt, duplicate, draft){
   const doc = newPdf("a4"), W = 210, H = 297;
   doc.setDrawColor(90); doc.setLineWidth(0.8); doc.rect(8, 8, W-16, H-16); doc.setLineWidth(0.25); doc.rect(10.5, 10.5, W-21, H-21);
   doc.setLineWidth(0.9); doc.line(W/2, 15, W/2, 25); doc.line(W/2-4, 18.5, W/2+4, 18.5); doc.setLineWidth(0.25);
@@ -1475,6 +1476,7 @@ async function certPdf(def, v, serial, issuedAt, duplicate){
   doc.setFontSize(7.5); doc.setTextColor(110);
   doc.text(`Extract from the registers of ${S.settings.name || "the parish"}. Any alteration or erasure makes this certificate invalid. Serial ${serial}.`, W/2, H-14, {align:"center"});
   if (duplicate) { doc.setFontSize(9); doc.setTextColor(170, 40, 40); doc.text("DUPLICATE COPY", W-22, 20, {align:"right"}); }
+  if (draft) { doc.setFontSize(46); doc.setTextColor(225, 190, 190); doc.text("DRAFT - NOT VALID", W/2, H/2+20, {align:"center", angle:35}); doc.setFontSize(9); doc.setTextColor(170, 40, 40); doc.text("DRAFT FOR APPROVAL", W-22, 20, {align:"right"}); }
   doc.setTextColor(0);
   await savePdf(doc, `${serial.replace(/\//g,"-")}-${(v.name||v.groom||v.party||v.family||v.child||"certificate").replace(/[^A-Za-z0-9]+/g,"-")}.pdf`);
 }
@@ -1488,22 +1490,16 @@ async function issueCert(e){
   if (!window.jspdf?.jsPDF) return pdfFail({message:"pdf"});
   S.certBusy = true; render();
   try {
-    const c = certCtx(), issuedAt = new Date().toISOString(), serial = await nextSerial(def.id, issuedAt.slice(0,4));
+    const c = certCtx(), now = new Date().toISOString();
     const name = v.name || [v.groom, v.bride].filter(Boolean).join(" & ") || v.party || v.family || v.child || "";
-    await S.db.collection("certificates").add({serial, type:def.id, title:def.title, name, values:v, purpose:v.purpose||"", issuedTo:v.issuedTo||"", familyId:c.f?.id||"", familyCode:c.f?.code||"", memberId:c.m?.id||"", issuedAt, issuedBy:S.me||""});
-    await certPdf(def, v, serial, issuedAt, false);
-    logChange("Certificate issued", c.f ? c.f : null, [{f:def.title, from:"", to:`${serial} · ${name}${v.purpose?` · ${v.purpose}`:""}`}]);
-    if (S.certSave && S.isAdmin && c.m && c.f) {
-      const upd = {}; def.fields.forEach(fd=>{ if (fd.save && String(v[fd.k]||"").trim() && String(c.m[fd.save]||"")!==String(v[fd.k])) upd[fd.save] = v[fd.k]; });
-      if (Object.keys(upd).length) {
-        const members = c.f.members.map(x=>x.id===c.m.id ? {...x, ...upd} : x);
-        await S.db.doc("families/"+c.f.id).update({members, updatedAt:issuedAt});
-        logChange("Family edited", c.f, Object.entries(upd).map(([k,val])=>({f:`${c.m.name}: ${MEM_LABELS[k]||k}`, from:String(c.m[k]||""), to:String(val)})));
-      }
-    }
-    toast(`${def.title} ${serial} issued`);
+    const req = {type:"cert", certType:def.id, certTitle:def.title, name, values:v, purpose:v.purpose||"", issuedTo:v.issuedTo||"",
+      familyId:c.f?.id||"", familyCode:c.f?.code||"", familyName:c.f?.name||"", memberId:c.m?.id||"", saveBack:!!(S.certSave && S.isAdmin && c.m),
+      requestedBy:S.me||"", requestedAt:now};
+    const ref = await S.db.collection("requests").add(req);
+    if (selfApprove()) await approve({...req, id:ref.id}, {disabled:false});
+    else toast(`${def.title} for ${name} sent to the parish priest for approval`);
     S.certType = ""; S.certPick = null; S.certVals = {}; S.certQ = ""; S.certSave = false;
-  } catch(x){ toast(x?.message==="busy" ? "Another certificate is being issued right now. Try again in a few seconds." : x?.message==="pdf" ? "The PDF tool couldn't load." : writeError(x)); }
+  } catch(x){ toast(writeError(x)); }
   finally { S.certBusy = false; render(); }
 }
 
@@ -2077,6 +2073,7 @@ document.addEventListener("click", async e=>{
   else if (act==="cert-close") { S.certType = ""; S.certPick = null; S.certVals = {}; render(); }
   else if (act==="cert-pick") { S.certPick = {fid:b.dataset.fid, mid:b.dataset.mid||""}; const keep = {purpose:S.certVals.purpose, issuedTo:S.certVals.issuedTo}; S.certVals = {...certPrefill(certDef(S.certType)), ...Object.fromEntries(Object.entries(keep).filter(([,x])=>x))}; render(); }
   else if (act==="cert-unpick") { S.certPick = null; S.certQ = ""; S.certVals = certPrefill(certDef(S.certType)); render(); $("#cert-q")?.focus(); }
+  else if (act==="cert-draft") { const r = S.requests.find(x=>x.id===id), def = r && certDef(r.certType); if (def) { try { await certPdf(def, r.values||{}, "DRAFT", new Date().toISOString(), false, true); } catch(e){ pdfFail(e); } } }
   else if (act==="cert-copy") { const x = S.certs.find(c=>c.id===id), def = x && certDef(x.type); if (def) { try { await certPdf(def, x.values||{}, x.serial, x.issuedAt, true); } catch(e){ pdfFail(e); } } }
   else if (act==="cert-ask-cancel") { S.confirm = {type:"cert", id}; render(); $("#cert-cancel-reason")?.focus(); }
   else if (act==="cert-cancel") { const reason = ($("#cert-cancel-reason")?.value||"").trim(); if (!reason) { toast("Add a reason for cancelling"); return; }
@@ -2735,7 +2732,7 @@ function approvalBanner(){
   const oldest = Date.now() - Date.parse(mine[0].requestedAt), cls = ageClass(oldest);
   return `<div class="req age-${cls}" style="padding:12px 16px">
     <div class="req-head"><b class="grow">${mine.length} request${mine.length===1?"":"s"} waiting for your approval</b><span class="chip ${cls==="ok"?"off":cls}">Oldest waiting ${dur(oldest)}</span><a class="btn small primary" href="#approvals" style="text-decoration:none">Review now</a></div>
-    <div class="list">${mine.slice(0,5).map(r=>`<div><span class="chip ${r.type==="add"?"good":r.type==="death"?"off":"bad"}">${r.type==="add"?"Add":r.type==="death"?"Death":"Leaving"}</span><span class="grow">${esc(r.type==="death"?`${r.memberName} (${r.familyName})`:r.familyName)} <span class="muted" style="font-size:.85rem">\u00b7 by ${esc(nameOf(r.requestedBy))}</span></span><span class="muted num" style="font-size:.85rem">${dur(Date.now()-Date.parse(r.requestedAt))}</span></div>`).join("")}${mine.length>5?`<div class="muted">and ${mine.length-5} more</div>`:""}</div>
+    <div class="list">${mine.slice(0,5).map(r=>`<div><span class="chip ${r.type==="add"?"good":r.type==="death"||r.type==="cert"?"off":"bad"}">${r.type==="add"?"Add":r.type==="death"?"Death":r.type==="cert"?"Certificate":"Leaving"}</span><span class="grow">${esc(r.type==="death"?`${r.memberName} (${r.familyName})`:r.type==="cert"?`${r.certTitle}: ${r.name}`:r.familyName)} <span class="muted" style="font-size:.85rem">\u00b7 by ${esc(nameOf(r.requestedBy))}</span></span><span class="muted num" style="font-size:.85rem">${dur(Date.now()-Date.parse(r.requestedAt))}</span></div>`).join("")}${mine.length>5?`<div class="muted">and ${mine.length-5} more</div>`:""}</div>
   </div>`;
 }
 const reqStatus = r => S.decisions[r.id]?.status || "pending";
@@ -2765,11 +2762,15 @@ function memberSummary(ms){
 }
 function reqCard(r){
   const waited = Date.now() - Date.parse(r.requestedAt), cls = ageClass(waited), mine = r.requestedBy===S.me;
-  const isAdd = r.type==="add", isDeath = r.type==="death", fam = isAdd ? r.family : famById(r.familyId);
+  const isAdd = r.type==="add", isDeath = r.type==="death", isCert = r.type==="cert", fam = isAdd ? r.family : famById(r.familyId);
   const reject = S.confirm?.type==="reject" && S.confirm.id===r.id;
   let detail;
   if (isAdd) detail = `<div class="req-meta"><span>Joining <b>${fam.joining?.type==="transfer"?`Transfer from ${esc(fam.joining.prevParish||"")}`:"New to the community"}</b></span>${fam.joining?.type==="transfer"&&!(fam.joining.docs?.letter||[]).length?'<span class="chip warn">No transfer letter attached</span>':""}<span>Card number <b class="mono">${r.requestedCode?esc(r.requestedCode):"next free number"}</b></span><span>Anbiyam <b>${esc(r.zone||"—")}</b></span><span>Members <b>${(fam.members||[]).length}</b></span><span>Monthly offering <b>${+fam.pledge?money(fam.pledge):"—"}</b></span>${fam.phone?`<span>Phone <b>${esc(fam.phone)}</b></span>`:""}</div>
     <details><summary>Show members${fam.joining?.type==="transfer"?" and transfer documents":""}</summary>${memberSummary(fam.members||[])}${fam.joining?.type==="transfer"?`<div style="margin-top:10px">${joiningHtml(fam.joining)}</div>`:""}${fam.address?`<p class="muted" style="margin:8px 0 0">Address: ${esc(fam.address)}</p>`:""}</details>`;
+  else if (isCert) { const def = certDef(r.certType), rows = def ? def.rows(r.values||{}).filter(x=>x[1]) : [];
+    detail = `<div class="req-meta"><span>Certificate <b>${esc(r.certTitle)}</b></span>${r.familyCode?`<span>Family no. <b class="mono">${esc(r.familyCode)}</b></span>`:""}<span>Purpose <b>${esc(r.purpose||"—")}</b></span>${r.issuedTo?`<span>Issued to <b>${esc(r.issuedTo)}</b></span>`:""}</div>
+    <details><summary>Show details</summary><div class="tbl-wrap"><table><tbody>${rows.map(([k,val])=>`<tr><td class="muted" style="white-space:nowrap">${esc(k)}</td><td>${esc(val)}</td></tr>`).join("")}</tbody></table></div></details>
+    <div><button class="small" data-act="cert-draft" data-id="${esc(r.id)}">Preview draft PDF</button>${r.saveBack?' <span class="muted" style="font-size:.8rem">Details will also be saved to the member record.</span>':""}</div>`; }
   else if (isDeath) { const mm = (fam?.members||[]).find(x=>x.id===r.memberId), a = mm?.dob ? (()=>{ const d = parseD(r.deathDate), b = parseD(mm.dob); let y = d.getFullYear()-b.getFullYear(); if (d.getMonth()<b.getMonth() || (d.getMonth()===b.getMonth() && d.getDate()<b.getDate())) y--; return y; })() : null;
     detail = `<div class="req-meta"><span>Member <b>${esc(r.memberName)}</b>${a!=null?` (${a})`:""}</span><span>Relation <b>${esc(r.memberRelation||"—")}</b></span><span>Family no. <b class="mono">${esc(r.familyCode)}</b></span><span>Anbiyam <b>${esc(fam?.zone||"—")}</b></span></div>
     <div class="req-meta"><span>Date of death <b>${fmtD(r.deathDate)}</b></span><span>Cause <b>${esc(r.cause||"Not known")}</b></span>${r.remarks?`<span>Remarks <b>${esc(r.remarks)}</b></span>`:""}</div>
@@ -2779,7 +2780,7 @@ function reqCard(r){
     detail = `<div class="req-meta"><span>Family no. <b class="mono">${esc(r.familyCode)}</b></span>${fam?`<span>Members <b>${(fam.members||[]).length}</b></span><span>Offering records <b>${ps.length} (${money(tot)})</b></span>`:"<span>This family is no longer in the register</span>"}</div>
     <div><span class="label">Reason</span><div>${esc(r.reason||"—")}</div></div>${fam?`<div><a href="#family-${esc(fam.id)}">Open family record</a></div>`:""}`; }
   return `<div class="req age-${cls}">
-    <div class="req-head"><span class="chip ${isAdd?"good":isDeath?"off":"bad"}">${isAdd?"Add family":isDeath?"Death report":"Family leaving"}</span><b class="grow" style="font-size:1.05rem">${isDeath?`${esc(r.memberName)} <span class="muted" style="font-weight:400">· ${esc(r.familyName)}</span>`:esc(r.familyName)}</b>
+    <div class="req-head"><span class="chip ${isAdd?"good":isDeath||isCert?"off":"bad"}">${isAdd?"Add family":isDeath?"Death report":isCert?"Certificate":"Family leaving"}</span><b class="grow" style="font-size:1.05rem">${isCert?`${esc(r.name)} <span class="muted" style="font-weight:400">· ${esc(r.certTitle)}</span>`:isDeath?`${esc(r.memberName)} <span class="muted" style="font-weight:400">· ${esc(r.familyName)}</span>`:esc(r.familyName)}</b>
       <span class="chip ${cls==="ok"?"off":cls}" title="Requested ${esc(fmtDT(r.requestedAt))}">Waiting ${dur(waited)}</span></div>
     <div class="req-meta"><span>Requested by <b>${esc(nameOf(r.requestedBy))}</b></span><span>${esc(fmtDT(r.requestedAt))}</span></div>
     ${detail}
@@ -2801,7 +2802,7 @@ function vApprovals(){
   <div class="section-head"><div><div class="label">Human approval</div><h2>Approvals</h2></div>
     ${isApprover() ? '<span class="chip good">You are an approver</span>' : '<span class="chip off">View only: you can\'t approve</span>'}</div>
   <div class="stats">
-    <div class="stat"><span class="label">Waiting</span><b style="color:${pend.length?"var(--warn)":"var(--good)"}">${pend.length}</b><span class="muted">${pend.filter(r=>r.type==="add").length} to add · ${pend.filter(r=>r.type==="delete").length} leaving · ${pend.filter(r=>r.type==="death").length} deaths</span></div>
+    <div class="stat"><span class="label">Waiting</span><b style="color:${pend.length?"var(--warn)":"var(--good)"}">${pend.length}</b><span class="muted">${pend.filter(r=>r.type==="add").length} to add · ${pend.filter(r=>r.type==="delete").length} leaving · ${pend.filter(r=>r.type==="death").length} deaths · ${pend.filter(r=>r.type==="cert").length} certificates</span></div>
     <div class="stat"><span class="label">Oldest waiting</span><b style="color:${oldest>72*36e5?"var(--bad)":oldest>24*36e5?"var(--warn)":"inherit"}">${pend.length?dur(oldest):"—"}</b></div>
     <div class="stat"><span class="label">Average time to decide</span><b>${recent.length?dur(avg):"—"}</b><span class="muted">last 30 days · ${recent.length} decided</span></div>
     <div class="stat"><span class="label">Approvers</span><span style="margin-top:4px">${esc(apprNames)}</span></div>
@@ -2811,7 +2812,7 @@ function vApprovals(){
     <p class="muted" style="margin:0;font-size:.8rem">The left edge turns amber after 24 hours and red after 3 days of waiting.</p></div>
   <div style="display:grid;gap:10px"><h3>Decision history</h3>
     <div class="tbl-wrap"><table><thead><tr><th>Request</th><th>Family</th><th>Requested by</th><th>Requested</th><th>Decision</th><th>Decided by</th><th>Decided</th><th class="r">Time taken</th><th>Note</th></tr></thead><tbody>
-    ${done.map(r=>`<tr><td>${r.type==="add"?"Add":r.type==="death"?"Death report":"Leaving"}</td><td>${r.type==="death"?`${esc(r.memberName)} · `:""}${r.d.status==="approved"&&r.type==="add"&&famById(r.d.familyId)?`<a href="#family-${esc(r.d.familyId)}">${esc(r.familyName)}</a>`:esc(r.familyName)}${r.d.familyId?` <span class="mono muted">${esc(r.d.familyId)}</span>`:""}</td><td>${esc(nameOf(r.requestedBy))}</td><td>${esc(fmtDT(r.requestedAt))}</td>
+    ${done.map(r=>`<tr><td>${r.type==="add"?"Add":r.type==="death"?"Death report":r.type==="cert"?`Certificate${r.d.serial?` <span class="mono muted">${esc(r.d.serial)}</span>`:""}`:"Leaving"}</td><td>${r.type==="death"?`${esc(r.memberName)} · `:r.type==="cert"?`${esc(r.certTitle)}: ${esc(r.name)} · `:""}${r.d.status==="approved"&&r.type==="add"&&famById(r.d.familyId)?`<a href="#family-${esc(r.d.familyId)}">${esc(r.familyName)}</a>`:esc(r.familyName)}${r.d.familyId?` <span class="mono muted">${esc(r.d.familyId)}</span>`:""}</td><td>${esc(nameOf(r.requestedBy))}</td><td>${esc(fmtDT(r.requestedAt))}</td>
       <td>${r.d.status==="approved"?'<span class="chip good">Approved</span>':'<span class="chip bad">Rejected</span>'}</td><td>${esc(nameOf(r.d.decidedBy))}</td><td>${esc(fmtDT(r.d.decidedAt))}</td><td class="r num">${dur(Date.parse(r.d.decidedAt)-Date.parse(r.requestedAt))}</td><td>${esc(r.d.reason||r.reason||"")}</td></tr>`).join("") || '<tr><td colspan="9" class="muted">No decisions yet.</td></tr>'}
     </tbody></table></div></div>`;
 }
@@ -2826,6 +2827,21 @@ async function approve(r, b){
       await S.db.doc("decisions/"+r.id).set({status:"approved", decidedBy:S.me||"", decidedAt:now, familyId:code});
       logChange("Family added (approved)", {id:code, code, name:r.familyName}, [{f:"Requested by", from:"", to:nameOf(r.requestedBy)}]);
       toast(`${r.familyName} added as ${code}`);
+    } else if (r.type==="cert") {
+      const def = certDef(r.certType); if (!def) { toast("Unknown certificate type"); b.disabled = false; return; }
+      const serial = await nextSerial(def.id, now.slice(0,4));
+      await S.db.collection("certificates").add({serial, type:def.id, title:def.title, name:r.name, values:r.values||{}, purpose:r.purpose||"", issuedTo:r.issuedTo||"",
+        familyId:r.familyId||"", familyCode:r.familyCode||"", memberId:r.memberId||"", issuedAt:now, issuedBy:S.me||"", requestedBy:r.requestedBy||"", requestId:r.id});
+      await S.db.doc("decisions/"+r.id).set({status:"approved", decidedBy:S.me||"", decidedAt:now, familyId:r.familyCode||"", serial});
+      const f = famById(r.familyId), m = (f?.members||[]).find(x=>x.id===r.memberId);
+      logChange("Certificate issued (approved)", f || null, [{f:def.title, from:"", to:`${serial} · ${r.name}${r.purpose?` · ${r.purpose}`:""}`}, {f:"Requested by", from:"", to:nameOf(r.requestedBy)}]);
+      if (r.saveBack && f && m) {
+        const upd = {}; def.fields.forEach(fd=>{ const val = (r.values||{})[fd.k]; if (fd.save && String(val||"").trim() && String(m[fd.save]||"")!==String(val)) upd[fd.save] = val; });
+        if (Object.keys(upd).length) { await S.db.doc("families/"+f.id).update({members:f.members.map(x=>x.id===m.id?{...x, ...upd}:x), updatedAt:now});
+          logChange("Family edited", f, Object.entries(upd).map(([k,val])=>({f:`${m.name}: ${MEM_LABELS[k]||k}`, from:String(m[k]||""), to:String(val)}))); }
+      }
+      try { await certPdf(def, r.values||{}, serial, now, false, false); } catch(e){ pdfFail(e); }
+      toast(`${def.title} ${serial} issued`);
     } else if (r.type==="death") {
       try { await applyDeath(r, now); } catch(x){ if (x?.message==="gone") { toast("This member or family is no longer in the register. Reject the report."); b.disabled = false; return; } throw x; }
       await S.db.doc("decisions/"+r.id).set({status:"approved", decidedBy:S.me||"", decidedAt:now, familyId:r.familyCode});
@@ -2841,7 +2857,7 @@ async function approve(r, b){
 function approversPanel(){
   const canEditList = S.isAdmin;
   return `<div class="panel" style="display:grid;gap:12px">
-    <div class="section-head"><div><h3>Approvers</h3><div class="muted" style="font-size:.85rem">They approve or reject every new family, every family leaving and every death report. Waiting requests appear for them as soon as they open the register.</div></div></div>
+    <div class="section-head"><div><h3>Approvers</h3><div class="muted" style="font-size:.85rem">They approve or reject every new family, every family leaving, every death report and every certificate. Waiting requests appear for them as soon as they open the register.</div></div></div>
     ${S.approvers.length ? `<div>${S.approvers.map((a,i)=>`<div class="appr-row"><b class="grow">${esc(nameOf(a.id))}</b>
       ${canEditList ? `<button class="small danger" data-act="appr-remove" data-i="${i}">Remove</button>` : ""}</div>`).join("")}</div>`
       : '<p class="note" style="margin:0">No approvers named yet, so any admin can approve. Add the parish priest and anyone appointed to approve.</p>'}
