@@ -1895,7 +1895,8 @@ function memberRow(m){
   </fieldset>`;
 }
 function memberGroupsField(id, m){
-  if (!S.editing || !groupsActive().length) return "";
+  if (!groupsActive().length) return "";
+  if (!S.editing) return `<div class="field wide"><span class="muted" style="font-size:.78rem"><b>Parish groups:</b> add this member to ${esc(groupsActive()[0].name)} and other groups with Edit family once the family has been approved.</span></div>`;
   const mine = activeGroupsOf(m.id);
   const rows = groupsActive().map(g=>{ const x = mine.find(y=>y.groupId===g.id); return `<div class="m-grp-row" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0">
       <label class="check" style="min-width:230px"><input type="checkbox" class="m-grp" data-g="${esc(g.id)}" ${x?"checked":""}> ${esc(g.name)}</label>
