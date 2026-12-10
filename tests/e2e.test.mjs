@@ -35,6 +35,10 @@ await step("staff records offering with auto receipt", async ()=>{ await staff.g
 await step("staff cannot see Edit family", async ()=>{ await staff.keyboard.press("Escape"); const n = await staff.locator("button:has-text('Edit family'):visible").count(); if (n) throw new Error("Edit family visible to staff"); });
 await step("staff reports a death -> pending", async ()=>{ await staff.goto("http://127.0.0.1:5000/#deceased"); await staff.waitForTimeout(800); await staff.click("button:has-text('Report a death')", {timeout:5000}); await staff.fill("#dd-search","Joseph"); await staff.click("[data-act=dd-pick]"); await staff.fill("#dd-date","2026-11-20"); await staff.click("#dd-save"); await staff.waitForSelector("text=Waiting for approval (1)", {timeout:8000}); });
 await step("change history records approval", async ()=>{ await owner.goto("http://127.0.0.1:5000/#history"); await owner.waitForSelector("text=Family added (approved)", {timeout:8000}); });
+await step("admin issues a baptism certificate", async ()=>{ await owner.goto("http://127.0.0.1:5000/#certificates"); await owner.click("[data-act=cert-type][data-v=BAP]"); await owner.fill("#cert-q","Joseph"); await owner.click("[data-act=cert-pick]", {timeout:8000});
+  await owner.fill("#cf-date","1975-05-04"); await owner.fill("#cf-register","Book 3, p. 45, no. 210");
+  const [dl] = await Promise.all([owner.waitForEvent("download",{timeout:15000}), owner.click("#form-cert button[type=submit]")]); log.push("  certificate file: "+dl.suggestedFilename());
+  await owner.waitForSelector("td.mono >> text=BAP/", {timeout:8000}); });
 await step("backup downloads", async ()=>{ await owner.goto("http://127.0.0.1:5000/#setup"); const [dl] = await Promise.all([owner.waitForEvent("download",{timeout:15000}), owner.click("button:has-text('Download full backup')")]); log.push("  backup file: "+dl.suggestedFilename()); });
 await owner.goto("http://127.0.0.1:5000/#family-THE-0123"); await owner.waitForTimeout(1500);
 console.log(log.join("\n")); await browser.close();
