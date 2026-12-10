@@ -81,6 +81,13 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Parish group memberships (Vincent-D-Paul, Mariyalin Senai, ...): staff read; admins add, change roles and mark leavers.
+    match /groupMembers/{id} {
+      allow read: if isStaff();
+      allow create, update: if isAdmin();
+      allow delete: if false;
+    }
+
     // Receipt-number counters and the go-live checklist.
     match /counters/{id} { allow read, write: if isStaff(); }
     match /testrun/{id} { allow read, write: if isStaff(); }

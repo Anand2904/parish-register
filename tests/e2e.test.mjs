@@ -41,6 +41,8 @@ await step("staff requests a baptism certificate", async ()=>{ await staff.goto(
 await step("priest approves the certificate and gets the PDF", async ()=>{ await owner.goto("http://127.0.0.1:5000/#approvals"); await owner.waitForSelector("text=Certificate", {timeout:8000});
   const [dl] = await Promise.all([owner.waitForEvent("download",{timeout:15000}), owner.click(".req:has-text('Baptism Certificate') [data-act=req-approve]")]); log.push("  certificate file: "+dl.suggestedFilename());
   await owner.goto("http://127.0.0.1:5000/#certificates"); await owner.waitForSelector("td.mono >> text=BAP/2026/0001", {timeout:8000}); });
+await step("admin adds a member to Vincent-D-Paul", async ()=>{ await owner.goto("http://127.0.0.1:5000/#group-vincent-de-paul"); await owner.fill("#grp-q","Joseph"); await owner.click("[data-act=grp-pick]", {timeout:8000});
+  await owner.selectOption("#grp-role","President"); await owner.check("#grp-willing"); await owner.click("#form-grp button[type=submit]"); await owner.waitForSelector("td >> text=Joseph Antony", {timeout:8000}); });
 await step("backup downloads", async ()=>{ await owner.goto("http://127.0.0.1:5000/#setup"); const [dl] = await Promise.all([owner.waitForEvent("download",{timeout:15000}), owner.click("button:has-text('Download full backup')")]); log.push("  backup file: "+dl.suggestedFilename()); });
 await owner.goto("http://127.0.0.1:5000/#family-THE-0123"); await owner.waitForTimeout(1500);
 console.log(log.join("\n")); await browser.close();
