@@ -97,8 +97,13 @@
       "auth/user-not-found": "No account with that email yet. Use Create password (first time).",
       "auth/email-already-in-use": "This email already has a password. Use Sign in, or Forgot password.",
       "auth/weak-password": "Use a password of at least 8 characters.", "auth/invalid-email": "That email address doesn't look right.",
-      "auth/popup-closed-by-user": "The Google window was closed before signing in.", "auth/too-many-requests": "Too many attempts. Wait a few minutes and try again."
-    })[e.code] || "Sign-in didn't work. Check your connection and try again.";
+      "auth/popup-closed-by-user": "The Google window was closed before signing in.", "auth/too-many-requests": "Too many attempts. Wait a few minutes and try again.",
+      "auth/operation-not-allowed": "This sign-in method is switched off. In the Firebase console, open Authentication → Sign-in method and enable it.",
+      "auth/configuration-not-found": "Sign-in isn't set up yet. In the Firebase console, open Authentication and click Get started.",
+      "auth/popup-blocked": "The browser blocked the Google window. Allow pop-ups for this site and try again.",
+      "auth/unauthorized-domain": "This web address isn't allowed to sign in. Add it under Authentication → Settings → Authorized domains.",
+      "auth/network-request-failed": "No connection to Google. Check the internet and try again."
+    })[e.code] || `Sign-in didn't work (${(e && e.code) || "unknown error"}). Try again.`;
     g.querySelector("#g-google").onclick = () => auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(e => err(friendly(e)));
     g.querySelector("#g-in").onclick = () => auth.signInWithEmailAndPassword(em(), pw()).catch(e => err(friendly(e)));
     g.querySelector("#g-new").onclick = () => {
