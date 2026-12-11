@@ -83,6 +83,8 @@ await t("clerk reads settings", clerk.doc("settings/church").get(), true);
 await t("clerk cannot change church details", clerk.doc("settings/church").set({name:"x"}), false);
 await t("clerk cannot change approvers", clerk.doc("settings/approvers").set({list:[{id:"c1"}]}), false);
 await t("clerk updates Anbiyam leaders", clerk.doc("settings/anbiyams").set({leaders:{}}), true);
+await t("clerk cannot change the Anbiyam list", clerk.doc("settings/zones").set({list:["X"]}), false);
+await t("priest changes the Anbiyam list", priest.doc("settings/zones").set({list:["St. Joseph Anbiyam"]}), true);
 await t("clerk renames groups", clerk.doc("settings/groups").set({list:[]}), true);
 await t("priest changes church details", priest.doc("settings/church").set({name:"x", upiId:"church@upi"}), true);
 await t("family reads church details", fam.doc("settings/church").get(), true);

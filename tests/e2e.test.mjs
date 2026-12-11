@@ -21,7 +21,10 @@ const step = async (name, fn) => { try { await fn(); log.push(`PASS ${name}`); }
 const owner = await session("officialholyeucharist@gmail.com");
 await step("owner signs in and dashboard loads", ()=>owner.waitForSelector("text=No families enrolled yet", {timeout:15000}));
 await step("priest invites clerk", async ()=>{ await owner.goto("http://127.0.0.1:5000/#setup"); await owner.waitForSelector("td.mono >> text=officialholyeucharist@gmail.com",{timeout:8000}); await owner.waitForTimeout(800); await owner.fill("#inv-email","clerk@gmail.com"); await owner.selectOption("#inv-role","clerk"); await owner.click("#form-invite button[type=submit]"); await owner.waitForSelector("text=Invited, not signed in yet", {timeout:8000}); });
-await step("owner sets church name", async ()=>{ await owner.fill("#st-name","The Holy Eucharist Church"); await owner.click("#form-settings button[type=submit]"); await owner.waitForSelector("text=Church details saved",{timeout:8000}); });
+await step("admin sets a card prefix for a new parish", async ()=>{ await owner.fill("#st-prefix","smc"); await owner.click("#form-settings button[type=submit]"); await owner.waitForSelector("text=Cards are numbered SMC-0001",{timeout:8000});
+  await owner.fill("#st-prefix","THE"); await owner.click("#form-settings button[type=submit]"); await owner.waitForSelector("text=Cards are numbered THE-0001",{timeout:8000}); });
+await step("admin sets UPI and church name", async ()=>{ await owner.fill("#st-name","The Holy Eucharist Church"); await owner.fill("#st-upi","parishtest@sbi"); await owner.fill("#st-upiname","Test Parish Trust"); await owner.click("#form-settings button[type=submit]"); await owner.waitForSelector("text=Church details saved",{timeout:8000}); });
+await step("admin edits the Anbiyam list", async ()=>{ await owner.fill("#zones-text","St. Joseph Anbiyam\nLourdu Annai Anbiyam"); await owner.click("#form-zones button[type=submit]"); await owner.waitForSelector("text=Anbiyams saved",{timeout:8000}); });
 const clerk = await session("clerk@gmail.com");
 await step("clerk signs in", ()=>clerk.waitForSelector("text=No families enrolled yet", {timeout:15000}));
 await step("clerk sees Clerk role", ()=>clerk.waitForSelector("#role >> text=Clerk", {timeout:5000}));
@@ -62,11 +65,13 @@ await step("clerk uploads a member photo (kept in the database)", async ()=>{ aw
   await clerk.locator(".m-photo-file").first().setInputFiles({name:"joseph.png", mimeType:"image/png", buffer:Buffer.from(png, "base64")});
   await clerk.waitForTimeout(1500); await clerk.click("#ff-save"); await clerk.waitForSelector("text=Family updated", {timeout:8000});
   await clerk.waitForFunction(()=>[...document.querySelectorAll(".member-card img")].some(i=>i.src.startsWith("blob:") && i.naturalWidth>0), null, {timeout:8000}); });
+await step("card prefix is locked once families exist", async ()=>{ await owner.goto("http://127.0.0.1:5000/#setup"); await owner.waitForSelector("#st-prefix",{timeout:8000}); if (!(await owner.locator("#st-prefix").isDisabled())) throw new Error("prefix still editable"); });
 await step("clerk gives the family portal access", async ()=>{ await clerk.fill("#portal-email","fam@gmail.com"); await clerk.click("#form-portal button[type=submit]"); await clerk.waitForSelector("text=Invited, not signed in yet", {timeout:8000}); });
 await mkUser("fam@gmail.com","Test12345");
 const fam = await session("fam@gmail.com");
 await step("family signs in to its own portal", async ()=>{ await fam.waitForSelector("#fp >> text=Joseph family", {timeout:15000}); await fam.waitForSelector("#fp >> text=R-2026-0001", {timeout:8000});
   if (await fam.locator("nav.tabs:visible").count()) throw new Error("register tabs visible to family"); });
+await step("family sees the parish's own UPI and Anbiyam", async ()=>{ await fam.waitForSelector("#fp >> text=parishtest@sbi", {timeout:8000}); await fam.waitForSelector("#fp >> text=St. Joseph Anbiyam", {timeout:5000}); });
 await step("family sees the member photo", ()=>fam.waitForFunction(()=>[...document.querySelectorAll("#fp .photo img")].some(i=>i.src.startsWith("blob:") && i.naturalWidth>0), null, {timeout:8000}));
 await step("family downloads its receipt", async ()=>{ const [dl] = await Promise.all([fam.waitForEvent("download",{timeout:10000}), fam.click("#fp [data-fp=pdf]")]); log.push("  receipt: "+dl.suggestedFilename()); });
 await step("family switches to Tamil", async ()=>{ await fam.selectOption("#fp-lang","ta"); await fam.waitForSelector("#fp >> text=ரசீதுகள்", {timeout:5000}); });

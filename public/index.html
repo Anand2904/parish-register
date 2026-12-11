@@ -263,7 +263,7 @@ body.no-photos [data-photo-write]{display:none!important}
     <div class="dlg-body">
       <div class="fields">
         <div class="field"><label for="ff-name">Family name *</label><input id="ff-name" placeholder="e.g. Varghese family" required></div>
-        <div class="field"><label for="ff-num">Family card number</label><div style="display:flex;align-items:center;gap:6px"><span class="mono" aria-hidden="true">THE-</span><input id="ff-num" inputmode="numeric" placeholder="Next free number" autocomplete="off" style="max-width:160px"></div><span class="muted" style="font-size:.75rem" id="ff-num-hint">Existing card? Type its number, e.g. 123 becomes THE-0123. Leave blank for the next free number.</span></div>
+        <div class="field"><label for="ff-num">Family card number</label><div style="display:flex;align-items:center;gap:6px"><span class="mono" aria-hidden="true" id="ff-prefix">THE-</span><input id="ff-num" inputmode="numeric" placeholder="Next free number" autocomplete="off" style="max-width:160px"></div><span class="muted" style="font-size:.75rem" id="ff-num-hint">Existing card? Type its number. Leave blank for the next free number.</span></div>
         <div class="field"><label for="ff-zone">Anbiyam (ward) *</label><select id="ff-zone"></select></div>
         <div class="field"><label for="ff-phone">Phone</label><input id="ff-phone" inputmode="tel"></div>
         <div class="field"><label for="ff-email">Email</label><input id="ff-email" type="email"></div>
@@ -418,7 +418,7 @@ body.no-photos [data-photo-write]{display:none!important}
   <form method="dialog" id="form-death" novalidate>
     <div class="dlg-head"><h2>Report a death</h2></div>
     <div class="dlg-body">
-      <div class="field" id="dd-search-wrap"><label for="dd-search">Find the member *</label><input id="dd-search" type="search" placeholder="Type a name, card number (THE-0123) or phone number" autocomplete="off"><div id="dd-results" class="list" style="margin-top:6px"></div></div>
+      <div class="field" id="dd-search-wrap"><label for="dd-search">Find the member *</label><input id="dd-search" type="search" placeholder="Type a name, family card number or phone number" autocomplete="off"><div id="dd-results" class="list" style="margin-top:6px"></div></div>
       <div id="dd-picked" hidden style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><p style="margin:0" class="grow" id="dd-who"></p><button type="button" class="small" data-act="dd-change">Change</button></div>
       <div class="fields" id="dd-rest" hidden>
         <div class="field"><label for="dd-date">Date of death *</label><input id="dd-date" type="date"></div>
@@ -757,6 +757,7 @@ function vSetup(){
     <form class="panel" id="form-settings" style="display:grid;gap:12px" novalidate>
       <h3>Church details</h3>
       <div class="field"><label for="st-name">Church name</label><input id="st-name" value="${esc(S.settings.name)}" placeholder="e.g. St. Thomas Church" data-write-input></div>
+      <div class="field"><label for="st-prefix">Family card prefix</label><input id="st-prefix" value="${esc(cardPrefix())}" maxlength="6" style="max-width:120px;text-transform:uppercase" autocomplete="off" ${S.allFamilies.length?"disabled":""}><span class="muted" style="font-size:.75rem">Cards are numbered ${esc(famPrefix())}0001, ${esc(famPrefix())}0002… ${S.allFamilies.length?"Locked once families are enrolled, so existing card numbers stay valid.":"Set it before enrolling the first family, e.g. SMC for St. Mary's Church (letters and digits, up to 6)."}</span></div>
       <div class="field"><label for="st-cur">Currency symbol</label><input id="st-cur" value="${esc(S.settings.currency)}" style="max-width:120px" data-write-input></div>
       <div class="field"><label for="st-cc">Country code for SMS / WhatsApp</label><input id="st-cc" value="${esc(S.settings.countryCode||"91")}" inputmode="numeric" style="max-width:120px"></div>
       <div class="field"><label for="st-addr">Church address (printed on receipts and letters)</label><textarea id="st-addr" rows="2">${esc(S.settings.address||"")}</textarea></div>
@@ -772,6 +773,14 @@ function vSetup(){
       <p class="muted" style="margin:0;font-size:.8rem">Use the UPI ID of the church's own bank account. It appears in every QR code and message.</p>
       <div data-admin><button class="primary" type="submit">Save details</button></div>
       <p class="muted" style="margin:0" data-write data-nonadmin>Only admins can change church details.</p>
+    </form>
+    <form class="panel" id="form-zones" style="display:grid;gap:10px;align-content:start" novalidate>
+      <h3>Anbiyams</h3>
+      <div class="muted" style="font-size:.85rem">One Anbiyam (ward) per line, in the order they should be listed. Used in the family form, the Anbiyams page and reports.</div>
+      <textarea id="zones-text" rows="9" aria-label="Anbiyams, one per line">${esc(anbiyams().join("\n"))}</textarea>
+      ${(()=>{ const gone = [...new Set(S.families.map(f=>f.zone).filter(z=>z && !anbiyams().includes(z)))]; return gone.length ? `<p class="note" style="margin:0">Still used by families but not in the list: <b>${gone.map(esc).join(", ")}</b>. Edit those families to move them, or add the name back.</p>` : ""; })()}
+      <div data-admin><button class="primary" type="submit">Save Anbiyams</button></div>
+      <p class="muted" style="margin:0" data-write data-nonadmin>Only admins can change the Anbiyam list.</p>
     </form>
     <div class="panel" style="display:grid;gap:12px;align-content:start">
       <h3>Export records</h3>
@@ -1085,7 +1094,7 @@ async function remCsv(){
 
 /* ---------- anbiyams ---------- */
 const ANB_ROLES = ["Leader","Secretary"];
-function anbiyamList(){ const extra = [...new Set(S.families.map(f=>f.zone).filter(z=>z && !ANBIYAMS.includes(z)))].sort(); return [...ANBIYAMS, ...extra]; }
+function anbiyamList(){ const extra = [...new Set(S.families.map(f=>f.zone).filter(z=>z && !anbiyams().includes(z)))].sort(); return [...anbiyams(), ...extra]; }
 const famsIn = z => S.families.filter(f=>f.zone===z).sort((a,b)=>(a.code||"").localeCompare(b.code||""));
 function leaderOf(z, role){
   const ref = (S.anbLeaders[z]||{})[role]; if (!ref) return null;
@@ -1286,7 +1295,7 @@ function familyHits(q){
 function findFamilyBox(){
   const hits = familyHits(S.dashQ);
   return `<div class="panel" style="display:grid;gap:10px">
-    <div class="field"><label for="dash-q">Find a family</label><input id="dash-q" type="search" value="${esc(S.dashQ)}" placeholder="Family card no. (e.g. 123 or THE-0123), name or phone, then Enter" autocomplete="off" inputmode="search"></div>
+    <div class="field"><label for="dash-q">Find a family</label><input id="dash-q" type="search" value="${esc(S.dashQ)}" placeholder="Family card no. (e.g. 123 or ${famPrefix()}0123), name or phone, then Enter" autocomplete="off" inputmode="search"></div>
     ${S.dashQ.trim() ? (hits.length ? `<div class="list">${hits.map(f=>{ const pm = primaryOf(f); return `<div><div class="grow"><a href="#family-${esc(f.id)}"><b>${esc(f.name)}</b></a> <span class="mono muted">${esc(f.code)}</span>${f.status==="Left"?' <span class="chip off">Left the parish</span>':""}<div class="muted" style="font-size:.8rem">${esc(pm?.name||"")} · ${esc(f.zone||"—")} · ${activeMembers(f).length} members</div></div><a class="btn small" href="#family-${esc(f.id)}" style="text-decoration:none">Open</a></div>`; }).join("")}</div>`
       : `<p class="muted" style="margin:0">No family matches "${esc(S.dashQ.trim())}".</p>`) : ""}
   </div>`;
@@ -1828,9 +1837,10 @@ function orderedMembers(f){
 }
 
 /* ---------- Anbiyams ---------- */
-const ANBIYAMS = ["Lourdu Annai Anbiyam","Kadavulin Annai Anbiyam","Jebamalai Annai Anbiyam","Kaanikkai Annai Anbiyam","Amala Annai Anbiyam","Mazhai Mazahi Annai Anbiyam","Iraiparaamarippu Annai Anbiyam","Arockiya Annai Anbiyam","Fathima Annai Anbiyam","Magimai Annai Anbiyam","Adaikala Annai Anbiyam","Sahaya Annai Anbiyam","Vinnerppu Annai Anbiyam","Panimaya Matha Anbiyam","Karmel Annai Anbiyam","Narkkarunai Annai Anbiyam"];
+const anbiyams = () => (S.zoneList && S.zoneList.length ? S.zoneList : DEFAULT_ANBIYAMS);
+const DEFAULT_ANBIYAMS = ["Lourdu Annai Anbiyam","Kadavulin Annai Anbiyam","Jebamalai Annai Anbiyam","Kaanikkai Annai Anbiyam","Amala Annai Anbiyam","Mazhai Mazahi Annai Anbiyam","Iraiparaamarippu Annai Anbiyam","Arockiya Annai Anbiyam","Fathima Annai Anbiyam","Magimai Annai Anbiyam","Adaikala Annai Anbiyam","Sahaya Annai Anbiyam","Vinnerppu Annai Anbiyam","Panimaya Matha Anbiyam","Karmel Annai Anbiyam","Narkkarunai Annai Anbiyam"];
 function fillZones(current){
-  const list = [...ANBIYAMS];
+  const list = [...anbiyams()];
   if (current && !list.includes(current)) list.push(current);
   $("#ff-zone").innerHTML = `<option value="">Choose Anbiyam…</option>` + list.map(z=>`<option${z===current?" selected":""}>${esc(z)}</option>`).join("");
 }
@@ -1957,17 +1967,20 @@ function syncPrimary(){
     r.classList.toggle("is-primary", on); r.querySelector("legend").textContent = on ? "Primary member" : "Member";
   });
 }
-const FAMILY_PREFIX = "THE-"; /* The Holy Eucharist */
+const cardPrefix = () => String(S.settings.cardPrefix||"THE").toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,6) || "THE";
+const famPrefix = () => cardPrefix() + "-";
+const prefixRe = () => new RegExp("^" + cardPrefix() + "-?", "i");
 function nextCode(){
-  const n = S.allFamilies.reduce((mx,f)=>String(f.code||"").startsWith(FAMILY_PREFIX) ? Math.max(mx, parseInt(String(f.code).slice(FAMILY_PREFIX.length))||0) : mx, 0) + 1;
-  return FAMILY_PREFIX + String(n).padStart(4,"0");
+  const n = S.allFamilies.reduce((mx,f)=>String(f.code||"").startsWith(famPrefix()) ? Math.max(mx, parseInt(String(f.code).slice(famPrefix().length))||0) : mx, 0) + 1;
+  return famPrefix() + String(n).padStart(4,"0");
 }
 function openFamily(f){
   S.editing = f ? f.id : null;
   $("#ff-title").textContent = f ? "Edit family" : "Enroll a family";
   $("#ff-code").textContent = f ? f.code : "";
-  $("#ff-num").value = f && String(f.code||"").startsWith(FAMILY_PREFIX) ? String(parseInt(f.code.slice(FAMILY_PREFIX.length))||"") : "";
-  $("#ff-num").placeholder = f ? "" : `Next free: ${nextCode().slice(FAMILY_PREFIX.length).replace(/^0+/,"")}`;
+  $("#ff-num").value = f && String(f.code||"").startsWith(famPrefix()) ? String(parseInt(f.code.slice(famPrefix().length))||"") : "";
+  $("#ff-prefix").textContent = famPrefix(); $("#ff-num-hint").textContent = `Existing card? Type its number, e.g. 123 becomes ${famPrefix()}0123. Leave blank for the next free number.`;
+  $("#ff-num").placeholder = f ? "" : `Next free: ${nextCode().slice(famPrefix().length).replace(/^0+/,"")}`;
   $("#ff-name").value = f?.name||""; fillZones(f?.zone||""); $("#ff-phone").value = f?.phone||"";
   $("#ff-email").value = f?.email||""; $("#ff-address").value = f?.address||""; $("#ff-notes").value = f?.notes||"";
   $("#ff-pledge").value = f?.pledge||""; $("#ff-since").value = f?.pledgeSince||curMonth();
@@ -2018,7 +2031,7 @@ async function saveFamily(e){
     const d = findDuplicates(body);
     if (d.length) { S.dupOk = true; $("#ff-save").textContent = "Send anyway"; return err("Possible duplicate: " + d.join("; ") + ". Check before sending. Press Send anyway if this is a different family."); }
   }
-  const rawNum = $("#ff-num").value.trim().replace(/^THE-?/i,"");
+  const rawNum = $("#ff-num").value.trim().replace(prefixRe(),"");
   if (rawNum && !/^\d{1,5}$/.test(rawNum)) return err("The family card number should be digits only, e.g. 123.");
   if (rawNum && !(+rawNum > 0)) return err("The family card number must be 1 or more.");
   const wantCode = rawNum ? toCode(rawNum) : "";
@@ -2056,7 +2069,7 @@ async function saveFamily(e){
   } catch(x) { err(x?.message==="taken" ? `${wantCode} was just taken. Choose another number.` : writeError(x)); }
   finally { btn.disabled = false; }
 }
-const toCode = n => FAMILY_PREFIX + String(parseInt(n,10)).padStart(4,"0");
+const toCode = n => famPrefix() + String(parseInt(n,10)).padStart(4,"0");
 function codeTakenBy(code, exceptId){
   const f = S.allFamilies.find(x=>x.id===code && x.id!==exceptId); if (f) return `${f.name}`;
   const r = pendingReqs().find(x=>x.type==="add" && x.requestedCode===code); if (r) return `${r.familyName} (waiting for approval)`;
@@ -2438,13 +2451,22 @@ document.addEventListener("submit", async e=>{
   if (e.target.id==="form-portal") { await onPortalSubmit(e); return; }
   if (e.target.id==="form-tl") { e.preventDefault(); const to = $("#tl-to").value.trim(); if (!to) { $("#tl-err").textContent = "Enter the parish the family is moving to."; $("#tl-err").hidden = false; return; }
     try { await transferLetterPdf(S.tlFam, to, $("#tl-date").value || isoDay(todayD()), $("#tl-priest").value.trim(), $("#tl-note").value.trim()); logChange("Transfer letter issued", S.tlFam, [{f:"To parish", from:"", to}]); $("#dlg-tl").close(); } catch(x){ pdfFail(x); } return; }
+  if (e.target.id==="form-zones" && isClerk()) { e.preventDefault(); toast("Only the parish priest can change the Anbiyam list"); return; }
+  if (e.target.id==="form-zones") { e.preventDefault();
+    if (!S.isAdmin) { toast("Only admins can change the Anbiyam list"); return; }
+    const list = [...new Set($("#zones-text").value.split("\n").map(x=>x.trim()).filter(Boolean))];
+    if (!list.length) { toast("Add at least one Anbiyam"); return; }
+    const before = anbiyams(), added = list.filter(x=>!before.includes(x)), removed = before.filter(x=>!list.includes(x));
+    try { await S.db.doc("settings/zones").set({list}); if (added.length || removed.length) logChange("Anbiyams changed", null, [{f:"Anbiyams", from:removed.join(", "), to:added.join(", ")}]); toast("Anbiyams saved"); }
+    catch(x){ toast(writeError(x)); }
+    return; }
   if (e.target.id==="form-settings" && isClerk()) { e.preventDefault(); toast("Only the parish priest can change the church details"); return; }
   if (e.target.id==="form-settings") {
     e.preventDefault();
     if (!S.isAdmin) { toast("Only admins can change church details"); return; }
     const vpa = $("#st-upi").value.trim();
     if (vpa && !/^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z][a-zA-Z0-9.\-]{1,64}$/.test(vpa)) { toast("That UPI ID doesn't look right. It should look like name@bank"); return; }
-    try { await S.db.doc("settings/church").set({name:$("#st-name").value.trim(), currency:$("#st-cur").value.trim(), countryCode:$("#st-cc").value.replace(/\D/g,"")||"91", upiId:$("#st-upi").value.trim().toLowerCase(), upiName:$("#st-upiname").value.trim(), address:$("#st-addr").value.trim(), priestName:$("#st-priest").value.trim(), diocese:$("#st-diocese").value.trim(), trustName:$("#st-trust").value.trim(), trustPan:$("#st-pan").value.trim().toUpperCase(), reg80g:$("#st-80g").value.trim()}); toast("Church details saved"); logChange("Church details changed", null, []); }
+    try { await S.db.doc("settings/church").set({cardPrefix: S.allFamilies.length ? cardPrefix() : (($("#st-prefix").value||"").toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,6) || "THE"), name:$("#st-name").value.trim(), currency:$("#st-cur").value.trim(), countryCode:$("#st-cc").value.replace(/\D/g,"")||"91", upiId:$("#st-upi").value.trim().toLowerCase(), upiName:$("#st-upiname").value.trim(), address:$("#st-addr").value.trim(), priestName:$("#st-priest").value.trim(), diocese:$("#st-diocese").value.trim(), trustName:$("#st-trust").value.trim(), trustPan:$("#st-pan").value.trim().toUpperCase(), reg80g:$("#st-80g").value.trim()}); toast("Church details saved"); logChange("Church details changed", null, []); }
     catch(x){ toast(writeError(x)); }
   }
 });
@@ -2813,7 +2835,7 @@ function analyseImport(rows){
   const zones = anbiyamList(), zoneKey = z => z.toLowerCase().replace(/[^a-z]/g,"");
   const groups = new Map();
   rows.slice(1).forEach((r, i) => {
-    const line = i + 2, card = get(r,"Card No").replace(/^THE-?/i,"");
+    const line = i + 2, card = get(r,"Card No").replace(prefixRe(),"");
     if (/^example/i.test(get(r,"Family Name"))) { errors.push({row:line, msg:"Example row from the template. Delete it."}); return; }
     if (!/^\d{1,5}$/.test(card) || !(+card>0)) { errors.push({row:line, msg:`Card No "${get(r,"Card No")}" must be a number such as 123.`}); return; }
     const code = toCode(card); if (!groups.has(code)) groups.set(code, {code, rows:[]}); groups.get(code).rows.push({r, line});
@@ -2864,7 +2886,7 @@ function analyseImport(rows){
 function importPanel(){
   const P = S.importPrev, good = P ? P.families.filter(f=>f.ok) : [], bad = P ? P.families.filter(f=>!f.ok) : [];
   return `<div class="panel" style="display:grid;gap:12px" data-admin>
-    <div class="section-head"><div><h3>Import families from a spreadsheet</h3><div class="muted" style="font-size:.85rem">One row per member. Rows with the same Card No become one family and keep that number as THE-0xxx. Imported families skip the approval step.</div></div>
+    <div class="section-head"><div><h3>Import families from a spreadsheet</h3><div class="muted" style="font-size:.85rem">One row per member. Rows with the same Card No become one family and keep that number as ${famPrefix()}0xxx. Imported families skip the approval step.</div></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap"><button data-act="imp-template">Download template</button><label class="btn primary" for="imp-file" style="cursor:pointer">Choose filled file (CSV)</label><input id="imp-file" type="file" accept=".csv,text/csv" hidden></div></div>
     <p class="muted" style="margin:0;font-size:.8rem">Fill the template in Excel or Google Sheets, then save or download it as <b>CSV</b>. Dates as DD-MM-YYYY. Anbiyam names must match the list exactly; spelling is checked.</p>
     ${S.importing ? `<div class="note"><b>${esc(S.importing)}</b></div>` : ""}
@@ -2879,8 +2901,8 @@ function importPanel(){
 }
 async function importTemplate(){
   const rows = [TEMPLATE_COLS,
-    ["123","Example family - delete this row",ANBIYAMS[0],"12 Church Street","98450 11223","500","2024-06","New","","Joseph Antony","Head","Y","Male","15-04-1975","20-05-2002","Y","10-05-1975","Y","12-04-1984","Y","","O+","B.Com","Private – salaried","Accountant","98450 11223","35000",""],
-    ["123","Example family - delete this row",ANBIYAMS[0],"","","","","","","Mary Joseph","Spouse","N","Female","02-09-1980","20-05-2002","Y","","Y","","Y","","B+","","Homemaker","","","",""]];
+    ["123","Example family - delete this row",anbiyams()[0],"12 Church Street","98450 11223","500","2024-06","New","","Joseph Antony","Head","Y","Male","15-04-1975","20-05-2002","Y","10-05-1975","Y","12-04-1984","Y","","O+","B.Com","Private – salaried","Accountant","98450 11223","35000",""],
+    ["123","Example family - delete this row",anbiyams()[0],"","","","","","","Mary Joseph","Spouse","N","Female","02-09-1980","20-05-2002","Y","","Y","","Y","","B+","","Homemaker","","","",""]];
   const dl = await claude.use("downloads"); if (!dl) { toast("Downloads aren't available in this view"); return; }
   try { await dl.save({filename:"family-import-template.csv", data:"﻿"+csv(rows)}); toast("Template ready"); } catch(x){ if (x?.code!=="declined") toast("Couldn't create the template"); }
 }
@@ -3122,7 +3144,7 @@ async function approve(r, b){
     if (r.type==="add") {
       let code = r.requestedCode || nextCode();
       if (r.requestedCode && (await S.db.doc("families/"+code).get()).exists) { toast(`${code} is already used by another family. Reject this request and ask for the correct card number.`); b.disabled = false; return; }
-      for (let i=0; !r.requestedCode && i<20 && (await S.db.doc("families/"+code).get()).exists; i++) code = FAMILY_PREFIX + String(parseInt(code.slice(FAMILY_PREFIX.length))+1).padStart(4,"0");
+      for (let i=0; !r.requestedCode && i<20 && (await S.db.doc("families/"+code).get()).exists; i++) code = famPrefix() + String(parseInt(code.slice(famPrefix().length))+1).padStart(4,"0");
       await S.db.doc("families/"+code).set({...r.family, code, createdAt:now, requestId:r.id, requestedBy:r.requestedBy, approvedBy:S.me||""});
       await S.db.doc("decisions/"+r.id).set({status:"approved", decidedBy:S.me||"", decidedAt:now, familyId:code});
       logChange("Family added (approved)", {id:code, code, name:r.familyName}, [{f:"Requested by", from:"", to:nameOf(r.requestedBy)}]);
@@ -3197,6 +3219,7 @@ route();
   db.collection("certificates").orderBy("issuedAt","desc").limit(1000).onSnapshot(s=>{ S.certs = s.docs.map(d=>({...d.data(), id:d.id})); if (S.view==="certificates") render(); }, ()=>{});
   db.doc("settings/backup").onSnapshot(s=>{ S.backupInfo = s.exists ? s.data() : null; if (S.view==="setup" || S.view==="overview") render(); }, ()=>{});
   db.doc("testrun/checklist").onSnapshot(s=>{ S.testrun = s.exists ? s.data() : {}; if (S.view==="setup") render(); }, ()=>{});
+  db.doc("settings/zones").onSnapshot(s=>{ S.zoneList = s.exists ? (s.data().list||null) : null; render(); }, ()=>{});
   db.doc("settings/anbiyams").onSnapshot(s=>{ S.anbLeaders = (s.exists && s.data().leaders) || {}; render(); }, ()=>{});
   db.doc("settings/approvers").onSnapshot(s=>{ S.approvers = (s.exists && s.data().list) || []; render(); }, ()=>{});
   setInterval(()=>{ if (S.view==="approvals" && !document.activeElement?.matches("input,textarea")) render(); }, 60000);

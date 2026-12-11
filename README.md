@@ -25,8 +25,8 @@ The priest finds every request from the clerk in **Approvals**, with how long it
 
 ## Part A: put it online for free (about 1 hour)
 
-Do every step while signed in to Google as **officialholyeucharist@gmail.com** (the parish account). This account is always an admin.
-If you use a different Google account, change the email in `public/firebase-config.js` (`ownerEmail`) and in `firestore.rules` (`owner()`) first.
+Do every step while signed in to the **parish's own Google account** (for Holy Eucharist: officialholyeucharist@gmail.com). This account is always an admin.
+The same code works for any parish: each parish gets its own Firebase project, and the steps below set its account, name, card prefix, UPI ID and Anbiyams.
 
 ### A1. Create the Firebase project
 1. Open <https://console.firebase.google.com> → **Create a project**.
@@ -51,25 +51,30 @@ In the project's left menu:
    ```bash
    git clone https://github.com/Anand2904/parish-register.git && cd parish-register
    ```
-3. Click **Open Editor**, open `parish-register/public/firebase-config.js`, and replace the `PASTE_…` values with the ones from A3. Save.
-4. Back in the terminal, sign in to Firebase (follow the link it prints, then paste the code back):
+3. Set the parish's Google account and name (use your own):
+   ```bash
+   node scripts/set-parish.mjs --owner parishoffice@gmail.com --name "St. Mary's Church"
+   ```
+4. Click **Open Editor**, open `parish-register/public/firebase-config.js`, and replace the `PASTE_…` values with the ones from A3. Save.
+5. Back in the terminal, sign in to Firebase (follow the link it prints, then paste the code back):
    ```bash
    npx -y firebase-tools@13 login --no-localhost
    ```
-5. Publish the website and the security rules (use your project ID):
+6. Publish the website and the security rules (use your project ID):
    ```bash
    npx -y firebase-tools@13 deploy --project holyeucharist-register --only hosting,firestore:rules,firestore:indexes
    ```
-6. When it prints **Deploy complete**, the register is live at `https://holyeucharist-register.web.app`.
+7. When it prints **Deploy complete**, the register is live at `https://holyeucharist-register.web.app`.
 
 ### A5. First sign-in and setup
 1. Open the website → **Sign in with Google** as the parish account. You are the first **Parish priest (Admin)**.
-2. **Church setup → Church details**: name, address, priest's name, **UPI ID** (families see the UPI QR in their portal). Save.
-3. **Church setup → Users**:
+2. **Church setup → Church details**: church name, **family card prefix** (e.g. `SMC` gives SMC-0001; set it before enrolling the first family, after which it locks), address, diocese, priest's name, and the parish's own **UPI ID** and account name (used in every QR code, WhatsApp message and the family portal). Save.
+3. **Church setup → Anbiyams**: replace the list with this parish's Anbiyams (wards), one per line. Save.
+4. **Church setup → Users**:
    - Invite the parish priest's own email as **Parish priest (Admin)**.
    - Invite the clerk's email as **Clerk**.
-4. **Church setup → Approvers**: add the parish priest. From now on only he approves.
-5. Each person opens the website and signs in with that same email (Google, or **Create password (first time)**).
+5. **Church setup → Approvers**: add the parish priest. From now on only he approves.
+6. Each person opens the website and signs in with that same email (Google, or **Create password (first time)**).
 
 ### A6. Give families access
 On any family's page → **Family portal access** → type a family member's email → **Give access**.
@@ -83,7 +88,7 @@ cd parish-register && git pull
 ```bash
 npx -y firebase-tools@13 deploy --project holyeucharist-register --only hosting,firestore:rules,firestore:indexes
 ```
-(`git pull` keeps your edited `firebase-config.js`. If it reports a conflict, save a copy of your config first.)
+(Before `git pull`, save a copy of `public/firebase-config.js` and `firestore.rules`; if git reports a conflict, run `git checkout -- .`, pull, then run `set-parish.mjs` again and paste the web settings back.)
 
 ### A8. Optional: your own web address
 Free on Firebase if the parish already owns a domain (e.g. `holyeucharistchurch.org`); otherwise a domain costs about ₹800–1,200 a year.
@@ -151,6 +156,7 @@ public/vendor/             bundled libraries (Firebase SDK, jsPDF, QRCode.js); n
 firestore.rules            access rules for all three roles
 scripts/build-from-artifact.py + firebase-additions.js   rebuild public/index.html from the claude.ai version
 scripts/migrate.mjs        copies a claude.ai backup into Firebase
+scripts/set-parish.mjs     sets the parish account email and name before the first deploy
 tests/                     rule tests and an end-to-end browser test (Firebase emulators)
 ```
 

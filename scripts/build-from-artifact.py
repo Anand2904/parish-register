@@ -58,6 +58,9 @@ rep('  if (!S.isAdmin && ADMIN_ACTS.includes(act)) { toast("Only admins can edit
 rep('  if (e.target.id==="form-settings") {',
     '  if (e.target.id==="form-settings" && isClerk()) { e.preventDefault(); toast("Only the parish priest can change the church details"); return; }\n'
     '  if (e.target.id==="form-settings") {')
+rep('  if (e.target.id==="form-zones") { e.preventDefault();',
+    '  if (e.target.id==="form-zones" && isClerk()) { e.preventDefault(); toast("Only the parish priest can change the Anbiyam list"); return; }\n'
+    '  if (e.target.id==="form-zones") { e.preventDefault();')
 rep('  const btn = $("#ff-save"); btn.disabled = true;\n  try {\n    if (S.editing) {',
     '  if (S.editing && isClerk() && wantCode!==S.editing) return err("Only the parish priest can change a family card number.");\n'
     '  if (S.editing && isClerk() && Object.keys(S.formOrig).some(id=>!members.some(m=>m.id===id))) return err("Only the parish priest can remove a member from a family. Change the member\'s status instead (e.g. Moved out).");\n'
