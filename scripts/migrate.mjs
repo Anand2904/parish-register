@@ -5,7 +5,7 @@
 //     node scripts/migrate.mjs --project holyeucharist-test --backup backup/parish-register-backup.json [--assets assets/] [--dry-run]
 //
 // --assets is a folder of photos and documents named by their id (as exported from the old register);
-// each one is uploaded to Storage at uploads/<id>.
+// each one is stored in the database at blobs/<id> (files over 700 KB are skipped and listed).
 // Approvers, the last-backup note and the test checklist are not copied: people get new
 // sign-in accounts in Firebase, so approvers are chosen again under Church setup.
 import { readFileSync, readdirSync, existsSync } from "node:fs";
@@ -20,11 +20,10 @@ const backup = JSON.parse(readFileSync(args.backup, "utf8"));
 if (backup.app !== "Parish Family Register") { console.error("This doesn't look like a register backup file."); process.exit(1); }
 const dry = !!args["dry-run"];
 
-admin.initializeApp({ projectId: args.project, storageBucket: `${args.project}.appspot.com` });
+admin.initializeApp({ projectId: args.project });
 const db = admin.firestore();
-const bucket = admin.storage().bucket();
 
-const COPY = ["families", "payments", "requests", "decisions", "history", "counters"];
+const COPY = ["families", "payments", "requests", "decisions", "history", "counters", "certificates", "groupMembers"];
 const SKIP_SETTINGS = new Set(["approvers", "backup"]);
 
 const strip = d => { const { id, ...rest } = d; delete rest.__lease; return rest; };
@@ -48,13 +47,16 @@ for (const col of COPY) {
 report.settings = await writeAll("settings", (backup.collections.settings || []).filter(d => !SKIP_SETTINGS.has(d.id)));
 
 if (args.assets && existsSync(args.assets)) {
-  const files = readdirSync(args.assets); let up = 0;
+  const files = readdirSync(args.assets); let up = 0; const tooBig = [];
   for (const f of files) {
     const id = f.replace(extname(f), ""); const type = /\.pdf$/i.test(f) ? "application/pdf" : /\.png$/i.test(f) ? "image/png" : "image/jpeg";
-    if (!dry) await bucket.upload(join(args.assets, f), { destination: `uploads/${id}`, metadata: { contentType: type } });
+    const buf = readFileSync(join(args.assets, f));
+    if (buf.length > 700 * 1024) { tooBig.push(f); continue; }
+    if (!dry) await db.collection("blobs").doc(id).set({ data: buf.toString("base64"), type, size: buf.length, by: "migration", at: new Date().toISOString() });
     up++;
   }
   report.files = up;
+  if (tooBig.length) console.warn(`Skipped ${tooBig.length} file(s) over 700 KB (attach a smaller photo of them again): ${tooBig.join(", ")}`);
 }
 
 // Check: totals in the new project match the backup.

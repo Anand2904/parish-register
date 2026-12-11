@@ -1,10 +1,14 @@
 rules_version = '2';
 
 // Who can do what in the Parish Family Register.
-//   admin : everything, including editing families and approving requests
-//   staff : view everything, enroll (as a request), record offerings, report events
-//   anyone else : nothing
-// The parish account in OWNER is always an admin.
+//   admin  (parish priest) : everything; the only role that approves requests, issues certificates,
+//                            cancels receipts, changes card numbers, deletes, and manages users and settings
+//   clerk  (parish office)  : sees everything; edits families and adds members, records offerings, manages
+//                            groups and Anbiyam leaders; starts new families and certificate requests, which
+//                            (with deaths and families leaving) go to the priest; never deletes or removes members
+//   family (parishioner)    : sees only their own family card, offerings and receipts
+//   anyone else             : nothing
+// The parish account in owner() is always an admin.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -13,89 +17,117 @@ service cloud.firestore {
     function myEmail() { return request.auth.token.email.lower(); }
     function isOwner() { return signedIn() && request.auth.token.email_verified == true && myEmail() == owner(); }
     function hasUser() { return signedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid)); }
-    function myRole() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role; }
-    function isAdmin() { return isOwner() || (hasUser() && myRole() == 'admin'); }
-    function isStaff() { return isAdmin() || (hasUser() && myRole() == 'staff'); }
-    function invite() { return get(/databases/$(database)/documents/invites/$(myEmail())); }
+    function me() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+    function isAdmin() { return isOwner() || (hasUser() && me().role == 'admin'); }
+    function isClerk() { return hasUser() && me().role == 'clerk'; }
+    function isTeam() { return isAdmin() || isClerk(); }
+    function isFamily() { return hasUser() && me().role == 'family'; }
+    function myFamily() { return me().familyId; }
+    function invite() { return get(/databases/$(database)/documents/invites/$(myEmail())).data; }
     function invited() { return signedIn() && request.auth.token.email_verified == true && exists(/databases/$(database)/documents/invites/$(myEmail())); }
+    function validInvite(d) {
+      return d.role in ['admin', 'clerk', 'family'] && (d.role != 'family' || (d.familyId is string && d.familyId.size() > 0));
+    }
 
     // People and invitations
     match /users/{uid} {
-      allow read: if isStaff() || (signedIn() && request.auth.uid == uid);
+      allow read: if isTeam() || (signedIn() && request.auth.uid == uid);
+      // First sign-in: the account takes the role (and, for families, the family) it was invited with.
       allow create: if signedIn() && request.auth.uid == uid
         && request.resource.data.email == myEmail()
         && ((isOwner() && request.resource.data.role == 'admin')
-            || (invited() && request.resource.data.role == invite().data.role));
-      // People may update their own display name only; admins manage roles.
+            || (invited() && request.resource.data.role == invite().role
+                && (invite().role != 'family' || request.resource.data.familyId == invite().familyId)));
+      // People may update their own display name only. The priest manages roles;
+      // the clerk may only manage family-portal accounts.
       allow update: if isAdmin()
+        || (isClerk() && resource.data.role == 'family' && request.resource.data.role == 'family')
         || (signedIn() && request.auth.uid == uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name']));
-      allow delete: if isAdmin() && resource.data.email != owner();
+      allow delete: if (isAdmin() && resource.data.email != owner())
+        || (isClerk() && resource.data.role == 'family');
     }
     match /invites/{email} {
-      allow read: if isAdmin() || (signedIn() && email == myEmail());
-      allow write: if isAdmin();
+      allow read: if isTeam() || (signedIn() && email == myEmail());
+      allow create, update: if validInvite(request.resource.data)
+        && (isAdmin() || (isClerk() && request.resource.data.role == 'family'));
+      allow delete: if isAdmin() || (isClerk() && resource.data.role == 'family');
     }
 
-    // Families: staff read; only admins change. New families arrive as requests.
+    // Families: the team reads all; a family reads only its own card.
+    // The clerk edits; only the priest adds (by approving), renumbers or deletes.
+    // A clerk may add members but never remove one (members leave by a change of status).
     match /families/{id} {
-      allow read: if isStaff();
-      allow write: if isAdmin();
+      allow read: if isTeam() || (isFamily() && myFamily() == id);
+      allow update: if isAdmin()
+        || (isClerk() && request.resource.data.get('members', []).size() >= resource.data.get('members', []).size());
+      allow create, delete: if isAdmin();
     }
 
-    // Offerings: staff record; only admins cancel or correct. Never deleted.
+    // Offerings: the team records them; a family sees its own. Only the priest cancels or corrects.
     match /payments/{id} {
-      allow read: if isStaff();
-      allow create: if isStaff();
-      allow update: if isAdmin();
-      allow delete: if isAdmin();
+      allow read: if isTeam() || (isFamily() && resource.data.familyId == myFamily());
+      allow create: if isTeam();
+      allow update, delete: if isAdmin();
     }
 
-    // Requests for approval: staff create their own; the requester may withdraw while pending.
+    // Requests for approval: the team creates its own; the requester may withdraw while pending.
     match /requests/{id} {
-      allow read: if isStaff();
-      allow create: if isStaff() && request.resource.data.requestedBy == request.auth.uid;
+      allow read: if isTeam();
+      allow create: if isTeam() && request.resource.data.requestedBy == request.auth.uid;
       allow update: if isAdmin();
       allow delete: if isAdmin()
-        || (isStaff() && resource.data.requestedBy == request.auth.uid
+        || (isTeam() && resource.data.requestedBy == request.auth.uid
             && !exists(/databases/$(database)/documents/decisions/$(id)));
     }
+    // Only the priest decides, under his own name.
     match /decisions/{id} {
-      allow read: if isStaff();
+      allow read: if isTeam();
       allow create: if isAdmin() && request.resource.data.decidedBy == request.auth.uid;
       allow update, delete: if false;
     }
 
-    // Change history: anyone working in the register adds entries; nobody edits or deletes them.
+    // Change history: everyone on the team adds entries; nobody edits or deletes them.
     match /history/{id} {
-      allow read: if isStaff();
-      allow create: if isStaff() && request.resource.data.by == request.auth.uid;
+      allow read: if isTeam();
+      allow create: if isTeam() && request.resource.data.by == request.auth.uid;
       allow update, delete: if false;
     }
 
-    // Issued certificates: staff request them (as approval requests); only an admin who approves
-    // can create the certificate record, under their own name; only admins cancel; none are deleted.
+    // Issued certificates: created only when the priest approves, under his name; never deleted.
     match /certificates/{id} {
-      allow read: if isStaff();
+      allow read: if isTeam();
       allow create: if isAdmin() && request.resource.data.issuedBy == request.auth.uid;
       allow update: if isAdmin();
       allow delete: if false;
     }
 
-    // Parish group memberships (Vincent-D-Paul, Mariyalin Senai, ...): staff read; admins add, change roles and mark leavers.
+    // Parish group memberships (Vincent-D-Paul, Mariyalin Senai, ...).
     match /groupMembers/{id} {
-      allow read: if isStaff();
-      allow create, update: if isAdmin();
+      allow read: if isTeam();
+      allow create, update: if isTeam();
       allow delete: if false;
     }
 
     // Receipt-number counters and the go-live checklist.
-    match /counters/{id} { allow read, write: if isStaff(); }
-    match /testrun/{id} { allow read, write: if isStaff(); }
+    match /counters/{id} { allow read, write: if isTeam(); }
+    match /testrun/{id} { allow read, write: if isTeam(); }
 
-    // Church details, approvers, Anbiyam leaders, last backup.
+    // Church details, approvers, Anbiyam leaders, groups, last backup.
+    // Families may read the church details (name, address, UPI ID) for their receipts.
     match /settings/{id} {
-      allow read: if isStaff();
-      allow write: if isAdmin();
+      allow read: if isTeam() || (isFamily() && id == 'church');
+      allow write: if isAdmin() || (isClerk() && id in ['anbiyams', 'groups', 'backup']);
+    }
+
+    // Photos, transfer letters and card copies, stored in the database (no paid file storage needed).
+    // Ids are long random values that only appear on the family card they belong to.
+    match /blobs/{id} {
+      allow get: if isTeam() || isFamily();
+      allow list: if isTeam();
+      allow create: if isTeam()
+        && request.resource.data.data is string && request.resource.data.data.size() < 1000000
+        && request.resource.data.type.matches('image/.*|application/pdf');
+      allow update, delete: if false;
     }
   }
 }

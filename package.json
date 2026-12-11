@@ -4,9 +4,9 @@
   "description": "Parish Family Register for The Holy Eucharist Church, hosted on Firebase",
   "type": "module",
   "scripts": {
-    "serve": "firebase emulators:start --only auth,firestore,storage,hosting --project demo-test",
+    "serve": "firebase emulators:start --only auth,firestore,hosting --project demo-test",
     "test:rules": "firebase emulators:exec --only firestore --project demo-test \"node tests/rules.test.mjs\"",
-    "test:e2e": "node scripts/demo-config.mjs && firebase emulators:exec --only auth,firestore,storage,hosting --project demo-test \"node tests/e2e.test.mjs\"; git checkout -- public/firebase-config.js",
+    "test:e2e": "node scripts/demo-config.mjs && firebase emulators:exec --only auth,firestore,hosting --project demo-test \"node tests/e2e.test.mjs\"; git checkout -- public/firebase-config.js",
     "migrate": "node scripts/migrate.mjs"
   },
   "devDependencies": {

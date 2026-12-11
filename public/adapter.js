@@ -8,7 +8,11 @@
  *
  *   claude.use("db")        -> Cloud Firestore
  *   claude.use("user")      -> Firebase Authentication + the `users` collection (roles)
- *   claude.use("assets")    -> Cloud Storage (photos, transfer letters, card copies)
+ *   claude.use("assets")    -> the `blobs` collection (photos, transfer letters, card copies,
+ *                              kept in the database so the free Spark plan is enough)
+ *
+ * Roles: admin (parish priest), clerk (parish office), family (parishioner: sees only
+ * their own family, through family.js). The register's screens run for admin and clerk.
  *   claude.use("downloads") -> ordinary browser downloads
  */
 (function () {
@@ -21,18 +25,17 @@
   firebase.initializeApp(CFG);
   const fs = firebase.firestore();
   const auth = firebase.auth();
-  const storage = firebase.storage();
   // On a developer's computer, talk to the local Firebase emulators instead of the real project.
   if (["localhost", "127.0.0.1"].includes(location.hostname) && CFG.useEmulators !== false) {
     auth.useEmulator("http://127.0.0.1:9099", { disableWarnings: true });
     fs.useEmulator("127.0.0.1", 8080);
-    storage.useEmulator("127.0.0.1", 9199);
   }
   try { fs.enablePersistence({ synchronizeTabs: true }).catch(() => {}); } catch (e) {}
 
   /* ---------------- sign-in gate ---------------- */
   let me = null;          // {uid, email, name}
-  let role = null;        // "admin" | "staff" | null
+  let familyId = null;    // for family accounts: the family card they may see
+  let role = null;        // "admin" | "clerk" | "family" | null
   let resolveReady;
   const ready = new Promise(r => (resolveReady = r));
 
@@ -124,15 +127,22 @@
       const ref = fs.collection("users").doc(u.uid);
       let snap = await ref.get();
       if (!snap.exists) {
-        let newRole = null, approver = false;
+        let newRole = null, invFam = null;
         if (email === OWNER) newRole = "admin";
-        else { const inv = await fs.collection("invites").doc(email).get(); if (inv.exists) newRole = inv.data().role; }
-        if (newRole) { await ref.set({ email, name: me.name, role: newRole, createdAt: new Date().toISOString() }); snap = await ref.get(); }
+        else { const inv = await fs.collection("invites").doc(email).get(); if (inv.exists) { newRole = inv.data().role; invFam = inv.data().familyId || null; } }
+        if (newRole) { await ref.set({ email, name: me.name, role: newRole, ...(newRole === "family" ? { familyId: invFam } : {}), createdAt: new Date().toISOString() }); snap = await ref.get(); }
       }
       role = snap.exists ? snap.data().role : null;
+      familyId = snap.exists ? snap.data().familyId || null : null;
       if (snap.exists && snap.data().name !== me.name && u.displayName) ref.update({ name: me.name }).catch(() => {});
     } catch (e) { role = null; }
-    if (role !== "admin" && role !== "staff") { showGate("denied", email); return; }
+    window.parishRole = role;
+    if (role === "family" && familyId && window.FamilyPortal) {
+      const g = document.getElementById("gate"); if (g) g.hidden = true;
+      window.FamilyPortal.start({ fs, me, familyId, signOut: () => auth.signOut().then(() => location.reload()) });
+      return;
+    }
+    if (role !== "admin" && role !== "clerk") { showGate("denied", email); return; }
     const g = document.getElementById("gate"); if (g) g.hidden = true;
     addAccountBar();
     resolveReady();
@@ -205,31 +215,68 @@
     me: async () => ({ id: me?.uid || null, name: me?.name || "", email: me?.email || null }),
     email: async () => me?.email || null,
     isOwner: async () => !!me && me.email === OWNER,
-    canEdit: async () => role === "admin",
-    can: async name => (name === "data.write" ? role === "admin" || role === "staff" : role === "admin"),
+    canEdit: async () => role === "admin" || role === "clerk",
+    can: async name => (name === "data.write" ? role === "admin" || role === "clerk" : role === "admin"),
     profiles: async ids => { const list = await allUsers().catch(() => []); const out = {}; [].concat(ids).forEach(id => { const u = list.find(x => x.id === id); out[id] = { id, name: u ? (u.name || u.email) : "", email: u ? u.email : null, guest: false }; }); return out; },
-    search: async q => { q = String(q || "").toLowerCase(); const list = await allUsers().catch(() => []); return list.filter(u => !q || (u.name || "").toLowerCase().includes(q) || (u.email || "").includes(q)).map(u => ({ id: u.id, name: u.name || u.email, email: u.email, guest: false })); }
+    search: async q => { q = String(q || "").toLowerCase(); const list = (await allUsers().catch(() => [])).filter(u => u.role === "admin"); return list.filter(u => !q || (u.name || "").toLowerCase().includes(q) || (u.email || "").includes(q)).map(u => ({ id: u.id, name: u.name || u.email, email: u.email, guest: false })); }
   };
 
-  /* ---------------- files ---------------- */
+  /* ---------------- files (kept in the database) ---------------- */
+  // Firestore documents hold up to 1 MB, so files are kept under about 700 KB:
+  // photos are shrunk until they fit; PDFs larger than that are refused.
+  const MAX_FILE = 700 * 1024;
   const urlCache = {};
+  const toB64 = blob => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1] || ""); r.onerror = rej; r.readAsDataURL(blob); });
+  function shrink(blob) {
+    return new Promise(res => {
+      const url = URL.createObjectURL(blob), img = new Image();
+      img.onload = async () => {
+        let side = Math.min(1600, Math.max(img.naturalWidth, img.naturalHeight)), q = 0.8, out = blob;
+        for (let i = 0; i < 8; i++) {
+          const k = side / Math.max(img.naturalWidth, img.naturalHeight), c = document.createElement("canvas");
+          c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+          c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+          out = await new Promise(r => c.toBlob(b => r(b || blob), "image/jpeg", q));
+          if (out.size <= MAX_FILE) break;
+          side = Math.round(side * 0.8); q = Math.max(0.5, q - 0.08);
+        }
+        URL.revokeObjectURL(url); res(out);
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); res(blob); };
+      img.src = url;
+    });
+  }
+  function fromB64(b64, type) {
+    const bin = atob(b64), a = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i);
+    return new Blob([a], { type: type || "application/octet-stream" });
+  }
+  async function blobUrl(id) {
+    if (urlCache[id]) return urlCache[id];
+    const s = await fs.collection("blobs").doc(id).get();
+    if (!s.exists) throw new Error("missing");
+    const d = s.data(); return (urlCache[id] = URL.createObjectURL(fromB64(d.data, d.type)));
+  }
   const ASSETS = {
     upload: async blob => {
-      const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
-      const ref = storage.ref("uploads/" + id);
-      try { await ref.put(blob, { contentType: blob.type || "application/octet-stream" }); }
-      catch (e) { throw { code: e.code === "storage/unauthorized" ? "not_granted" : "upstream_error", message: e.message }; }
-      const url = await ref.getDownloadURL(); urlCache[id] = url;
-      return { id, url, sizeBytes: blob.size, contentType: blob.type };
+      let b = blob, type = blob.type || "application/octet-stream";
+      if (type.startsWith("image/") && (b.size > MAX_FILE || !/jpeg|png|webp/.test(type))) { b = await shrink(b); type = b.type || "image/jpeg"; }
+      if (b.size > MAX_FILE) throw { code: "too_large", message: "File larger than 700 KB" };
+      if (!/^image\/|^application\/pdf$/.test(type)) throw { code: "not_granted", message: "Only photos and PDF files" };
+      const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2, "0")).join("");
+      try { await fs.collection("blobs").doc(id).set({ data: await toB64(b), type, size: b.size, by: me?.uid || "", at: new Date().toISOString() }); }
+      catch (e) { throw { code: e.code === "permission-denied" ? "not_granted" : e.code === "resource-exhausted" ? "quota_exceeded" : "upstream_error", message: e.message }; }
+      urlCache[id] = URL.createObjectURL(b);
+      return { id, url: urlCache[id], sizeBytes: b.size, contentType: type };
     },
     list: async () => ({ assets: [], usage: {} }),
     delete: async () => {}
   };
-  // The register writes "/_blob/<id>" for photos and documents. Swap those for Storage links.
+  // The register writes "/_blob/<id>" for photos and documents. Swap those for the file itself.
   async function resolveBlob(el, attr) {
     const v = el.getAttribute(attr); if (!v || !v.startsWith("/_blob/")) return;
     const id = v.slice(7); el.setAttribute(attr, "data:,");
-    try { urlCache[id] = urlCache[id] || await storage.ref("uploads/" + id).getDownloadURL(); el.setAttribute(attr, urlCache[id]); }
+    try { el.setAttribute(attr, await blobUrl(id)); }
     catch (e) { el.setAttribute(attr, ""); el.title = "File not available"; }
   }
   function scanBlobs(root) {
@@ -261,11 +308,12 @@
       const u2 = fs.collection("invites").onSnapshot(s => { invites = s.docs.map(d => ({ email: d.id, ...d.data() })); push(); }, () => {});
       return () => { u1(); u2(); };
     },
-    invite: (email, r) => fs.collection("invites").doc(String(email).trim().toLowerCase()).set({ role: r, invitedBy: me?.uid || "", invitedAt: new Date().toISOString() }),
+    invite: (email, r, fam) => fs.collection("invites").doc(String(email).trim().toLowerCase()).set({ role: r, ...(r === "family" ? { familyId: fam } : {}), invitedBy: me?.uid || "", invitedAt: new Date().toISOString() }),
     removeInvite: email => fs.collection("invites").doc(email).delete(),
     setRole: (uid, r) => fs.collection("users").doc(uid).update({ role: r }),
     remove: uid => fs.collection("users").doc(uid).delete(),
-    ownerEmail: OWNER
+    ownerEmail: OWNER,
+    role: () => role
   };
 
   /* ---------------- the claude.use() shim ---------------- */

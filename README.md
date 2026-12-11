@@ -1,125 +1,157 @@
 # Parish Family Register
 
-The family register of **The Holy Eucharist Church**: families and members, sacraments, monthly offerings with receipts, approvals, celebrations, remembrance and reports. Staff sign in with their own email; nobody needs a claude.ai account.
+The family register of **The Holy Eucharist Church**: families and members, sacraments, monthly offerings with receipts, approvals, certificates, parish groups, celebrations, remembrance and reports.
 
-It runs on the parish's own **Google Firebase** account:
+It runs on the parish's own **Google Firebase** project on the **free Spark plan**: no credit card, no monthly bill.
 
-| Part | Firebase service |
+| Part | Firebase service (all free) |
 |---|---|
-| Website | Firebase Hosting, at `register.holyeucharistchurch.org` |
+| Website | Firebase Hosting, at `https://<project-id>.web.app` |
 | Sign-in | Firebase Authentication (Google, or email + password) |
-| Records | Cloud Firestore, Mumbai region (`asia-south1`) |
-| Photos and documents | Cloud Storage |
-| Who can do what | `firestore.rules` and `storage.rules`, enforced by Google's servers |
+| Records, photos and documents | Cloud Firestore, Mumbai region (`asia-south1`) |
+| Who can do what | `firestore.rules`, enforced by Google's servers |
+
+## Who can do what
+
+| Role | Who | Can do |
+|---|---|---|
+| **Parish priest (Admin)** | The parish priest (and the parish Google account) | Everything, and the **final approver**: approves new families, deaths, families leaving and certificates; cancels receipts; changes card numbers; deletes; manages users, approvers and church details |
+| **Clerk** | Parish office | Almost everything except approving and deleting: sees and edits all families, adds members, records offerings, starts new family cards and certificate requests (they wait in the priest's **Approvals** queue), reports deaths, manages groups and Anbiyam leaders, gives families portal access. Cannot approve, cancel receipts, delete families or remove members |
+| **Family** | Parishioners | Signs in and sees **only their own** family card, members, sacraments, monthly offering status and receipts (downloadable PDF), and can pay by UPI QR. Cannot see any other family |
+
+The priest finds every request from the clerk in **Approvals**, with how long it has been waiting; a banner on his dashboard shows when something is pending. No emails are sent.
 
 ---
 
-## Part A — one-time setup (about 1–2 hours)
+## Part A: put it online for free (about 1 hour)
 
-Do every step while signed in to Google as **officialholyeucharist@gmail.com**.
+Do every step while signed in to Google as **officialholyeucharist@gmail.com** (the parish account). This account is always an admin.
+If you use a different Google account, change the email in `public/firebase-config.js` (`ownerEmail`) and in `firestore.rules` (`owner()`) first.
 
-### A1. Create two Firebase projects
-1. Open <https://console.firebase.google.com> → **Add project**.
-2. Name it `holyeucharist-test`. Google Analytics: **off**. Create.
-3. Repeat for `holyeucharist-register` (the live register).
+### A1. Create the Firebase project
+1. Open <https://console.firebase.google.com> → **Create a project**.
+2. Name it, e.g. `holyeucharist-register`. Google Analytics: **off**. Create.
+3. Stay on the free **Spark** plan. Do **not** upgrade; nothing here needs it.
 
-Do steps A2–A6 in **both** projects. Always try changes on *test* first.
-
-### A2. Turn on the services
+### A2. Turn on the database and sign-in
 In the project's left menu:
-1. **Build → Firestore Database → Create database** → location **asia-south1 (Mumbai)** → *Start in production mode*.
-2. **Build → Authentication → Get started** → *Sign-in method* → enable **Google** and **Email/Password**.
-3. **Build → Storage → Get started** → production mode → same location.
-4. **Build → Hosting → Get started** → just click through (the deploy below does the work).
+1. **Build → Firestore Database → Create database** → location **asia-south1 (Mumbai)** → **Start in production mode** → Create.
+2. **Build → Authentication → Get started** → **Sign-in method** → enable **Google** and **Email/Password**.
 
-### A3. Switch to the Blaze plan and set a budget
-Bottom-left **Upgrade** → **Blaze (pay as you go)**. Daily backups need it. At parish size the cost is usually **₹0–500 a month**.
-Then in Google Cloud console → **Billing → Budgets & alerts** → create a budget of **₹500/month** with email alerts.
+(Photos and documents are kept in the database, so **Storage is not needed**.)
 
-### A4. Daily automatic backups
-Firestore Database → **Disaster recovery** (or *Backups*) → **Create schedule** → **Daily**, keep **14 days**.
+### A3. Get the web settings
+1. Click the gear icon → **Project settings** → **General** → *Your apps* → the **Web `</>`** button.
+2. Nickname `register` → **Register app** (leave *Hosting* unticked).
+3. You'll see a `firebaseConfig` block with `apiKey`, `authDomain`, `projectId`, `storageBucket`, `messagingSenderId` and `appId`. Keep this page open. These values are not secret.
 
-### A5. Get the web settings
-Project settings (gear icon) → **General** → *Your apps* → **Web (`</>`)** → nickname `register` → **Register app**.
-Copy the `firebaseConfig` block — you need it in A7. These values are not secret.
+### A4. Deploy from your browser (Google Cloud Shell, free)
+1. Open <https://shell.cloud.google.com> (same Google account). A terminal opens at the bottom.
+2. Copy the code:
+   ```bash
+   git clone https://github.com/Anand2904/parish-register.git && cd parish-register
+   ```
+3. Click **Open Editor**, open `parish-register/public/firebase-config.js`, and replace the `PASTE_…` values with the ones from A3. Save.
+4. Back in the terminal, sign in to Firebase (follow the link it prints, then paste the code back):
+   ```bash
+   npx -y firebase-tools@13 login --no-localhost
+   ```
+5. Publish the website and the security rules (use your project ID):
+   ```bash
+   npx -y firebase-tools@13 deploy --project holyeucharist-register --only hosting,firestore:rules,firestore:indexes
+   ```
+6. When it prints **Deploy complete**, the register is live at `https://holyeucharist-register.web.app`.
 
-### A6. Create the deploy key (service account)
-1. Open <https://console.cloud.google.com/iam-admin/serviceaccounts> and select the project.
-2. **Create service account** → name `github-deploy`.
-3. Give it these roles: **Firebase Admin**, **Service Account User**, **API Keys Viewer**.
-4. Open the new account → **Keys → Add key → Create new key → JSON**. A file downloads. Keep it private; never send it by email or chat.
+### A5. First sign-in and setup
+1. Open the website → **Sign in with Google** as the parish account. You are the first **Parish priest (Admin)**.
+2. **Church setup → Church details**: name, address, priest's name, **UPI ID** (families see the UPI QR in their portal). Save.
+3. **Church setup → Users**:
+   - Invite the parish priest's own email as **Parish priest (Admin)**.
+   - Invite the clerk's email as **Clerk**.
+4. **Church setup → Approvers**: add the parish priest. From now on only he approves.
+5. Each person opens the website and signs in with that same email (Google, or **Create password (first time)**).
 
-### A7. Connect GitHub to Firebase
-In GitHub: this repository → **Settings → Environments**:
-1. Create environment **`test`**:
-   - **Environment secret** `FIREBASE_SERVICE_ACCOUNT` = paste the *whole* JSON key file from A6 (test project).
-   - **Environment variable** `FIREBASE_PROJECT_ID` = `holyeucharist-test`
-   - **Environment variable** `FIREBASE_WEB_CONFIG` = the config from A5 written as JSON, for example
-     `{"apiKey":"…","authDomain":"holyeucharist-test.firebaseapp.com","projectId":"holyeucharist-test","storageBucket":"holyeucharist-test.appspot.com","messagingSenderId":"…","appId":"…"}`
-2. Create environment **`live`** the same way with the live project's key, ID and config.
-   Under *Deployment protection rules*, tick **Required reviewers** and add yourself, so nothing reaches the live register without your click.
+### A6. Give families access
+On any family's page → **Family portal access** → type a family member's email → **Give access**.
+They open the same website, sign in with that email, and see only their own family. Priest or clerk can remove access there at any time.
 
-### A8. First deploy
-GitHub → **Actions → Deploy register → Run workflow** → choose **test**.
-When it finishes, open `https://holyeucharist-test.web.app`, press **Sign in with Google** as `officialholyeucharist@gmail.com`. You are the first admin.
+### A7. Updating later
+When the code changes, open Cloud Shell again:
+```bash
+cd parish-register && git pull
+```
+```bash
+npx -y firebase-tools@13 deploy --project holyeucharist-register --only hosting,firestore:rules,firestore:indexes
+```
+(`git pull` keeps your edited `firebase-config.js`. If it reports a conflict, save a copy of your config first.)
 
-### A9. Your own web address
-1. Buy the domain `holyeucharistchurch.org` if the parish doesn't own it yet (any registrar, about ₹1,000/year).
-2. Live project → **Hosting → Add custom domain** → `register.holyeucharistchurch.org`.
-3. Add the DNS records Firebase shows at your domain registrar. HTTPS is set up automatically (can take up to 24 hours).
-4. Authentication → **Settings → Authorized domains** → make sure `register.holyeucharistchurch.org` is listed.
+### A8. Optional: your own web address
+Free on Firebase if the parish already owns a domain (e.g. `holyeucharistchurch.org`); otherwise a domain costs about ₹800–1,200 a year.
+**Hosting → Add custom domain** → `register.holyeucharistchurch.org` → add the DNS records it shows at your domain registrar. HTTPS is set up automatically. Then **Authentication → Settings → Authorized domains** → check the address is listed.
 
 ---
 
-## Part B — moving the data from claude.ai (on the go-live day)
+## What the free plan allows
+
+| Free allowance (Spark) | Enough for |
+|---|---|
+| 1 GB of records, photos and documents | Thousands of families with photos (a passport photo is about 25 KB) |
+| 50,000 record reads a day | A few hundred families with daily use by the office; families' portal visits read only their own card |
+| 20,000 record writes a day | Far more than a parish office enters |
+| 10 GB website hosting, 360 MB a day transfer | Easily |
+
+- Photos are shrunk automatically. **PDFs must be under 700 KB**: for a larger letter, upload a photo of the page instead.
+- If a daily limit is ever reached, the register pauses until the reset (about 1:30 pm India time). Nothing is charged on the Spark plan.
+- **Automatic daily backups need a paid plan**, so take a backup every month: **Church setup → Download full backup**, and save the file in the parish Google Drive. The dashboard reminds you when a backup is due.
+
+---
+
+## Part B: moving the data from claude.ai (on the go-live day)
 
 1. In the claude.ai register: **Church setup → Download full backup**. Save it as `backup/parish-register-backup.json`.
 2. Photos and documents: ask Claude to export them into an `assets/` folder (one file per id).
-3. On a computer with Node.js 20 (or ask Claude to run it):
+3. Create a key for the copy: Google Cloud console → **IAM & Admin → Service accounts** → create `migration` with role **Firebase Admin** → **Keys → Add key → JSON** (keep it private; delete the key after the move).
+4. In Cloud Shell, upload the backup, the `assets/` folder and the key (⋮ menu → **Upload**), then:
    ```bash
    npm install
    ```
    ```bash
-   GOOGLE_APPLICATION_CREDENTIALS=service-account-live.json node scripts/migrate.mjs --project holyeucharist-register --backup backup/parish-register-backup.json --assets assets/
+   GOOGLE_APPLICATION_CREDENTIALS=key.json node scripts/migrate.mjs --project holyeucharist-register --backup backup/parish-register-backup.json --assets assets/ --dry-run
    ```
-   Try with `--dry-run` first. The script refuses to run if the target already has families, and ends by comparing family counts and offering totals (**MATCH** / **MISMATCH**).
-4. In the new register: **Church setup → Users** → invite the priest (Admin) and office staff (Staff); then **Approvers** → add the priest.
-5. Keep the claude.ai register read-only for one month, then retire it.
+   Run it again without `--dry-run`. The script refuses to run if the project already has families, skips files over 700 KB (it lists them), and ends by comparing family counts and offering totals (**MATCH** / **MISMATCH**).
+5. Invite users and approvers as in A5, and give families access as in A6.
+6. Keep the claude.ai register read-only for one month, then retire it.
 
 ---
 
-## Part C — everyday running
+## Part C: everyday running
 
 | When | What | Who |
 |---|---|---|
-| Daily | Automatic Firestore backup (A4) | nobody |
-| Monthly | Church setup → **Download full backup** → save in the parish Google Drive | Admin |
-| Quarterly | Church setup → **Users**: remove anyone who has left | Admin |
-| Yearly | Restore a backup into the *test* project to prove it works | Admin / volunteer |
+| Daily | Check **Approvals** | Parish priest |
+| Monthly | **Church setup → Download full backup** → save in the parish Google Drive | Priest or clerk |
+| Quarterly | **Church setup → Users**: remove anyone who has left | Parish priest |
 
-**Roles**
+---
 
-| Role | Can do |
-|---|---|
-| Admin | Everything: edit families, approve requests, cancel receipts, see salary/Aadhaar/transfer documents, manage users |
-| Staff | View, enroll families (sent for approval), record offerings, report deaths and families leaving (sent for approval) |
-| Not invited | Cannot sign in |
+## Optional: automatic deploys from GitHub
 
-The account in `ownerEmail` (`officialholyeucharist@gmail.com`) is always an admin and can't be removed.
+`.github/workflows/deploy.yml` deploys on every push to `main` (test project) or by hand (**Actions → Deploy register → Run workflow**, test or live). It needs, per GitHub environment (`test`, `live`): the secret `FIREBASE_SERVICE_ACCOUNT` (a JSON key with roles **Firebase Admin**, **Service Account User**, **API Keys Viewer**) and the variables `FIREBASE_PROJECT_ID` and `FIREBASE_WEB_CONFIG` (the A3 settings as JSON). Add **Required reviewers** to `live`.
 
 ---
 
 ## For the developer
 
 ```
-public/index.html        the register (built from the claude.ai version)
-public/adapter.js        connects the register to Firebase (database, sign-in, files, downloads)
-public/firebase-config.js  project settings (written automatically by the deploy from FIREBASE_WEB_CONFIG)
-public/vendor/           bundled libraries (Firebase SDK, jsPDF, QRCode.js) — no outside CDNs
-firestore.rules, storage.rules   access rules
-scripts/migrate.mjs      copies a claude.ai backup into Firebase
-scripts/build-from-artifact.py   rebuilds public/index.html from the claude.ai version
-tests/                   rule tests and an end-to-end browser test (Firebase emulators)
+public/index.html          the register (built from the claude.ai version)
+public/adapter.js          connects the register to Firebase (database, sign-in, files, downloads) and routes roles
+public/family.js           the family portal (English / Tamil)
+public/firebase-config.js  project settings
+public/vendor/             bundled libraries (Firebase SDK, jsPDF, QRCode.js); no outside CDNs
+firestore.rules            access rules for all three roles
+scripts/build-from-artifact.py + firebase-additions.js   rebuild public/index.html from the claude.ai version
+scripts/migrate.mjs        copies a claude.ai backup into Firebase
+tests/                     rule tests and an end-to-end browser test (Firebase emulators)
 ```
 
 Run locally (needs Node.js 20 and Java):
@@ -132,9 +164,10 @@ npm run test:rules
 ```bash
 npm run test:e2e
 ```
-On `localhost` the site talks to the local emulators, never to the real projects.
+On `localhost` the site talks to the local emulators, never to the real project.
 
 **Known limits**
-- Salary and Aadhaar are hidden from Staff on screen, but they are stored on the family record, which Staff can read. Moving them to an admin-only record is the next planned change.
-- Photos are opened with private download links; anyone given such a link can open that one file.
+- A family account can read its own family record, including Aadhaar numbers and the primary member's salary (they are not shown in the portal). Moving them to an office-only record is a possible next change.
+- Photos and documents are opened by long random ids that appear only on their own family card.
+- The clerk can't remove members; the rules check that a family's member list never gets shorter when a clerk saves it.
 - Names typed in Tamil script don't print in PDFs yet (English names print correctly).

@@ -4,7 +4,7 @@
  * Fill these in once: Firebase console → Project settings → General →
  * "Your apps" → Web app → SDK setup and configuration → Config.
  * These values are not secret; they only identify the project. Access is
- * controlled by sign-in and by the security rules in firestore.rules and storage.rules.
+ * controlled by sign-in and by the security rules in firestore.rules.
  */
 window.FIREBASE_CONFIG = {
   apiKey: "PASTE_API_KEY",

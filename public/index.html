@@ -455,8 +455,8 @@ body.no-photos [data-photo-write]{display:none!important}
 <script src="vendor/firebase-app-compat.js"></script>
 <script src="vendor/firebase-auth-compat.js"></script>
 <script src="vendor/firebase-firestore-compat.js"></script>
-<script src="vendor/firebase-storage-compat.js"></script>
 <script src="firebase-config.js"></script>
+<script src="family.js"></script>
 <script src="adapter.js"></script>
 <script src="vendor/qrcode.min.js"></script>
 <script src="vendor/jspdf.umd.min.js"></script>
@@ -697,6 +697,7 @@ function vFamily(){
     <div class="months">${months.map(ym=>{ const st = monthStatus(f,ym), paid = paidFor(f.id,ym); return `<div class="mcell ${st}"><b>${esc(monthLabel(ym).split(" ")[0])}</b><span class="num">${paid?money(paid):st==="na"||st==="none"?"—":st==="future"?"·":"0"}</span></div>`; }).join("")}</div>
   </div>
 
+  ${portalPanel(f)}
   <div style="display:grid;gap:10px">
     <h3>Offering history</h3>
     ${conf?.type==="pay" ? `<div class="confirm" data-write style="display:grid;gap:8px"><span>Cancel this receipt? It stays in the records, marked cancelled, so the receipt numbers have no gaps.</span><input id="cancel-reason" placeholder="Reason (required), e.g. entered twice"><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="small" data-act="cancel-confirm">Keep receipt</button><button class="small danger" data-act="del-pay" data-id="${esc(conf.id)}">Cancel receipt</button></div></div>` : ""}
@@ -790,12 +791,12 @@ function vSetup(){
     <div class="tbl-wrap"><table>
       <thead><tr><th>Role (Users)</th><th>Shown as</th><th>Can do</th></tr></thead>
       <tbody>
-        <tr><td>Admin</td><td><span class="chip good">Admin</span></td><td>Everything: enroll families, record offerings, upload photos, <b>edit and delete any record</b>, change church details</td></tr>
-        <tr><td>Staff</td><td><span class="chip off">Staff</span></td><td>View records, enroll new families, record offerings, request a family leaving. Cannot edit anything, and cannot see salaries, Aadhaar numbers or transfer documents.</td></tr>
-        <tr><td>Not invited</td><td><span class="chip off">No access</span></td><td>Cannot sign in or see any records</td></tr>
+        <tr><td>Parish priest</td><td><span class="chip good">Parish priest</span></td><td>Everything, and the <b>final approver</b>: approves new families, deaths, families leaving and certificates; cancels receipts; changes card numbers; deletes; manages users and church details</td></tr>
+        <tr><td>Clerk</td><td><span class="chip off">Clerk</span></td><td>Sees and <b>edits</b> all family records, adds members, records offerings, manages groups and Anbiyam leaders, gives families portal access. Starts new family cards and certificate requests, which the priest approves. Cannot approve, delete families or remove members.</td></tr>
+        <tr><td>Family</td><td><span class="chip off">Family portal</span></td><td>Sees only their own family card, members, monthly offerings and receipts. Cannot see any other family.</td></tr>
       </tbody>
     </table></div>
-    <p class="muted" style="margin:0">Invite people and set their role under <b>Users</b> above.</p>
+    <p class="muted" style="margin:0">Invite the clerk under <b>Users</b> above, and families from their family page.</p>
   </div>`;
 }
 
@@ -2025,6 +2026,8 @@ async function saveFamily(e){
   if (wantCode) { const who = codeTakenBy(wantCode, S.editing); if (who) return err(`${wantCode} is already used by ${who}. Check the card number.`); }
   const grpPlan = S.editing ? groupPlanFromForm() : [];
   { const ge = checkGroupPlan(grpPlan); if (ge) return err(ge); }
+  if (S.editing && isClerk() && wantCode!==S.editing) return err("Only the parish priest can change a family card number.");
+  if (S.editing && isClerk() && Object.keys(S.formOrig).some(id=>!members.some(m=>m.id===id))) return err("Only the parish priest can remove a member from a family. Change the member's status instead (e.g. Moved out).");
   const btn = $("#ff-save"); btn.disabled = true;
   try {
     if (S.editing) {
@@ -2221,6 +2224,7 @@ document.addEventListener("click", async e=>{
   const b = e.target.closest("[data-act]"); if (!b) return;
   const act = b.dataset.act, id = b.dataset.id;
   if (!S.isAdmin && ADMIN_ACTS.includes(act)) { toast("Only admins can edit or delete records"); return; }
+  if (isClerk() && PRIEST_ACTS.includes(act)) { toast("Only the parish priest can do this"); return; }
   if (act==="new-family") openFamily(null);
   else if (act==="edit-family") openFamily(famById(id));
   else if (act==="close-dialog") b.closest("dialog").close();
@@ -2266,6 +2270,7 @@ document.addEventListener("click", async e=>{
     $("#ff-members").insertAdjacentHTML("beforeend", memberRow({relation: first?"Head":"Son", primary:first}));
     const rows = document.querySelectorAll("#ff-members .member-row"); rows[rows.length-1].querySelector(".m-name").focus();
   }
+  else if (act==="remove-member" && isClerk() && S.formOrig[b.closest(".member-row")?.dataset.mid]) { toast("Only the parish priest can remove a member. Change their status instead (e.g. Moved out)."); }
   else if (act==="remove-member") { const r = b.closest(".member-row"); const was = r.querySelector(".m-primary").checked; r.remove(); const nr = document.querySelector("#ff-members .m-primary"); if (was && nr) { nr.checked = true; syncPrimary(); } }
   else if (act==="card-photo") { cardPhotoTarget = {fid:b.dataset.fid, mid:b.dataset.mid}; cardPicker.click(); }
   else if (act==="clear-photo") { const r = b.closest(".member-row"); r.querySelector(".m-photo").value = ""; r.querySelector(".photo").innerHTML = initials(r.querySelector(".m-name").value); b.remove(); }
@@ -2285,6 +2290,7 @@ document.addEventListener("click", async e=>{
   }
   else if (act==="doc-remove") { S.formDocs[b.dataset.kind].splice(+b.dataset.i, 1); drawDocs(b.dataset.kind); }
   else if (act==="user-remove") { try { await window.parishUsers.remove(id); toast("Access removed"); logChange("User access removed", null, [{f:"User", from:nameOf(id), to:""}]); } catch(x){ toast("Couldn't remove access"); } }
+  else if (act==="portal-remove-user") { try { await window.parishUsers.remove(id); toast("Portal access removed"); } catch(x){ toast("Couldn't remove access"); } }
   else if (act==="invite-remove") { try { await window.parishUsers.removeInvite(id); toast("Invite cancelled"); } catch(x){ toast("Couldn't cancel the invite"); } }
   else if (act==="toggle-left") { S.showLeft = !S.showLeft; render(); }
   else if (act==="rejoin") { const f = famById(id); if (!f) return; try { await S.db.doc("families/"+id).update({status:"Active", rejoinedAt:new Date().toISOString(), updatedAt:new Date().toISOString()}); logChange("Family rejoined the parish", f, [{f:"Status", from:"Left the parish", to:"Active"}]); toast(`${f.name} is active again`); } catch(x){ toast(writeError(x)); } }
@@ -2390,7 +2396,7 @@ document.addEventListener("change", e=>{
     const sn = e.target.closest(".m-grp-row").querySelector(".m-grp-since"); if (sn) { sn.textContent = e.target.checked ? sn.dataset.since : "Will leave this group when you save"; sn.style.color = e.target.checked ? "" : "var(--warn)"; } }
   if (e.target.matches(".m-primary")) syncPrimary();
   if (e.target.id==="ff-join") syncJoin();
-  if (e.target.dataset?.userRole) { const uid = e.target.dataset.userRole, r = e.target.value; window.parishUsers.setRole(uid, r).then(()=>{ toast("Role updated"); logChange("User role changed", null, [{f:nameOf(uid), from:r==="admin"?"Staff":"Admin", to:r==="admin"?"Admin":"Staff"}]); }).catch(()=>toast("Couldn't change the role")); }
+  if (e.target.dataset?.userRole) onRoleChange(e.target);
   if (e.target.dataset?.grpRole) { const x = S.groupMembers.find(y=>y.id===e.target.dataset.grpRole), r = e.target.value;
     S.db.doc("groupMembers/"+x.id).update({role:r}).then(()=>{ logChange("Group role changed", famById(x.familyId), [{f:`${x.memberName} · ${groupName(x.groupId)}`, from:x.role||"Member", to:r}]); toast("Role updated"); }).catch(err=>toast(writeError(err))); }
   if (false && e.target.dataset?.grpName != null) { const list = groupsAll().map(x=>({...x})), g = list[+e.target.dataset.grpName], v = e.target.value.trim(); if (v && v!==g.name) { const old = g.name; g.name = v; saveGroups(list, `Renamed ${old} to ${v}`); } }
@@ -2428,11 +2434,11 @@ document.addEventListener("submit", async e=>{
   if (e.target.id==="form-grp") return addToGroup(e);
   if (e.target.id==="form-grp2") return saveAddToGroup(e);
   if (e.target.id==="form-death") return saveDeath(e);
-  if (e.target.id==="form-invite") { e.preventDefault(); const em = $("#inv-email").value.trim().toLowerCase(), r = $("#inv-role").value;
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) { toast("Enter a valid email address"); return; }
-    try { await window.parishUsers.invite(em, r); logChange("User invited", null, [{f:em, from:"", to:r==="admin"?"Admin":"Staff"}]); toast(`${em} invited`); $("#inv-email").value = ""; } catch(x){ toast("Couldn't send the invite"); } return; }
+  if (e.target.id==="form-invite") { await onInviteSubmit(e); return; }
+  if (e.target.id==="form-portal") { await onPortalSubmit(e); return; }
   if (e.target.id==="form-tl") { e.preventDefault(); const to = $("#tl-to").value.trim(); if (!to) { $("#tl-err").textContent = "Enter the parish the family is moving to."; $("#tl-err").hidden = false; return; }
     try { await transferLetterPdf(S.tlFam, to, $("#tl-date").value || isoDay(todayD()), $("#tl-priest").value.trim(), $("#tl-note").value.trim()); logChange("Transfer letter issued", S.tlFam, [{f:"To parish", from:"", to}]); $("#dlg-tl").close(); } catch(x){ pdfFail(x); } return; }
+  if (e.target.id==="form-settings" && isClerk()) { e.preventDefault(); toast("Only the parish priest can change the church details"); return; }
   if (e.target.id==="form-settings") {
     e.preventDefault();
     if (!S.isAdmin) { toast("Only admins can change church details"); return; }
@@ -2498,7 +2504,7 @@ async function uploadDocs(inp){
     toast(`Uploading ${file.name}…`);
     try { const blob = await shrinkImage(file), r = await S.assets.upload(blob);
       S.formDocs[kind].push({id:r.id, name:file.name, type:blob.type||file.type, uploadedAt:new Date().toISOString()}); drawDocs(kind); toast(`${file.name} attached`); }
-    catch(x){ toast(`${file.name} couldn't be uploaded. Try again.`); }
+    catch(x){ toast(x?.code==="too_large" ? `${file.name} is too large. PDFs must be under 700 KB: take a photo of the page instead.` : `${file.name} couldn't be uploaded. Try again.`); }
   }
   save.disabled = false;
 }
@@ -2686,28 +2692,67 @@ function statementText(f, yr){
   return [`Dear ${primaryOf(f)?.name || f.name},`, `Your monthly offering statement for ${yr} (family card ${f.code}):`, ...lines, `Total: ${money(tp)}`, "", "Thank you for your generous support. May God bless your family.", `– ${S.settings.name || "the parish"}`].join("\n");
 }
 
-/* ---------- users (Firebase) ---------- */
+/* ---------- users and roles (Firebase version) ---------- */
+// Parish priest = admin (the final approver). Clerk = edits records; approvals wait for the priest.
+// Family = sees only their own family card through the family portal (family.js).
+const ROLE_LABEL = {admin:"Parish priest (Admin)", clerk:"Clerk", family:"Family"};
+const PRIEST_ACTS = ["del-family","ask-del-pay","del-pay","ask-del-samples","del-samples","imp-run","cert-ask-cancel","cert-cancel","appr-add","appr-add-me","appr-remove","user-remove"];
+const isClerk = () => window.parishRole==="clerk";
+function usersSub(){
+  if (!S.usersSub && window.parishUsers) S.usersSub = window.parishUsers.subscribe((u, i)=>{ S.usersList = u; S.invitesList = i; if (["setup","family"].includes(S.view)) render(); });
+}
 function usersPanel(){
-  if (!S.isAdmin || !window.parishUsers) return "";
-  if (!S.usersSub) S.usersSub = window.parishUsers.subscribe((u, i)=>{ S.usersList = u; S.invitesList = i; if (S.view==="setup") render(); });
+  if (!S.isAdmin || isClerk() || !window.parishUsers) return "";
+  usersSub();
   const users = (S.usersList||[]).slice().sort((a,b)=>(a.role||"").localeCompare(b.role||"") || (a.name||"").localeCompare(b.name||""));
   const invites = (S.invitesList||[]).filter(i=>!users.some(u=>u.email===i.email));
   const owner = window.parishUsers.ownerEmail;
+  const fam = id => { const f = famById(id); return f ? `${esc(f.code)} · ${esc(f.name)}` : esc(id||""); };
+  const roleText = u => u.role==="family" ? `Family <span class="muted">(${fam(u.familyId)})</span>` : esc(ROLE_LABEL[u.role]||u.role||"");
+  const pick = u => `<select data-user-role="${esc(u.id)}" style="width:auto"><option value="clerk"${u.role==="clerk"?" selected":""}>Clerk</option><option value="admin"${u.role==="admin"?" selected":""}>Parish priest (Admin)</option></select>`;
   return `<div class="panel" style="display:grid;gap:12px">
-    <div class="section-head"><div><h3>Users</h3><div class="muted" style="font-size:.85rem">Invite the priest and office staff by email. They sign in at this website with that email, using Google or a password they create.</div></div></div>
+    <div class="section-head"><div><h3>Users</h3><div class="muted" style="font-size:.85rem">Invite the clerk (and any other priest) by email. They sign in at this website with that email, using Google or a password they create. Give families access from their family page, under <b>Family portal access</b>.</div></div></div>
     <form id="form-invite" class="fields" style="align-items:end" novalidate>
       <div class="field"><label for="inv-email">Email address</label><input id="inv-email" type="email" placeholder="name@gmail.com" autocomplete="off"></div>
-      <div class="field"><label for="inv-role">Role</label><select id="inv-role"><option value="staff">Staff</option><option value="admin">Admin</option></select></div>
+      <div class="field"><label for="inv-role">Role</label><select id="inv-role"><option value="clerk">Clerk</option><option value="admin">Parish priest (Admin)</option></select></div>
       <div class="field"><button class="primary" type="submit">Invite</button></div>
     </form>
     <div class="tbl-wrap"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th></th></tr></thead><tbody>
       ${users.map(u=>`<tr><td>${esc(u.name||"")}${u.id===S.me?' <span class="chip off">You</span>':""}</td><td class="mono">${esc(u.email||"")}</td>
-        <td>${u.email===owner||u.id===S.me ? `<span class="chip good">${u.role==="admin"?"Admin":"Staff"}</span>` : `<select data-user-role="${esc(u.id)}" style="width:auto"><option value="staff"${u.role==="staff"?" selected":""}>Staff</option><option value="admin"${u.role==="admin"?" selected":""}>Admin</option></select>`}</td>
+        <td>${u.email===owner||u.id===S.me||u.role==="family" ? roleText(u) : pick(u)}</td>
         <td class="r">${u.email===owner||u.id===S.me ? "" : `<button class="small danger" data-act="user-remove" data-id="${esc(u.id)}">Remove access</button>`}</td></tr>`).join("")}
-      ${invites.map(i=>`<tr><td class="muted">Invited, not signed in yet</td><td class="mono">${esc(i.email)}</td><td>${i.role==="admin"?"Admin":"Staff"}</td><td class="r"><button class="small danger" data-act="invite-remove" data-id="${esc(i.email)}">Cancel invite</button></td></tr>`).join("")}
+      ${invites.map(i=>`<tr><td class="muted">Invited, not signed in yet</td><td class="mono">${esc(i.email)}</td><td>${roleText(i)}</td><td class="r"><button class="small danger" data-act="invite-remove" data-id="${esc(i.email)}">Cancel invite</button></td></tr>`).join("")}
     </tbody></table></div>
-    <p class="muted" style="margin:0;font-size:.8rem">Admins can edit families, approve requests and see salaries, Aadhaar numbers and transfer documents. Staff can view, enroll, record offerings and report events for approval.</p>
+    <p class="muted" style="margin:0;font-size:.8rem">The parish priest is the final approver. Clerks can do almost everything else: edit records, add members, start new family cards and certificate requests (which wait in the priest's Approvals queue). Clerks cannot approve, delete families or remove members. Families see only their own card and offerings.</p>
   </div>`;
+}
+function portalPanel(f){
+  if (!S.isAdmin || !window.parishUsers) return "";
+  usersSub();
+  const users = (S.usersList||[]).filter(u=>u.role==="family" && u.familyId===f.id);
+  const invites = (S.invitesList||[]).filter(i=>i.role==="family" && i.familyId===f.id && !users.some(u=>u.email===i.email));
+  return `<div class="panel" style="display:grid;gap:10px">
+    <div><h3>Family portal access</h3><div class="muted" style="font-size:.85rem">Family members with access sign in at this website and see only this family's card, members, offerings and receipts.</div></div>
+    ${users.length||invites.length ? `<div class="list">${users.map(u=>`<div><span class="grow"><span class="mono">${esc(u.email)}</span> <span class="chip good">Can sign in</span></span><button class="small danger" data-act="portal-remove-user" data-id="${esc(u.id)}">Remove</button></div>`).join("")}${invites.map(i=>`<div><span class="grow"><span class="mono">${esc(i.email)}</span> <span class="chip off">Invited, not signed in yet</span></span><button class="small danger" data-act="invite-remove" data-id="${esc(i.email)}">Cancel</button></div>`).join("")}</div>` : ""}
+    <form id="form-portal" class="search" data-fid="${esc(f.id)}" novalidate><input id="portal-email" type="email" placeholder="Family member's email, e.g. name@gmail.com" autocomplete="off" aria-label="Family member's email"><button type="submit" class="small primary">Give access</button></form>
+  </div>`;
+}
+const validEmail = em => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em);
+async function onInviteSubmit(e){
+  e.preventDefault(); const em = $("#inv-email").value.trim().toLowerCase(), r = $("#inv-role").value;
+  if (!validEmail(em)) { toast("Enter a valid email address"); return; }
+  if ((S.usersList||[]).some(u=>u.email===em)) { toast("This email already has access"); return; }
+  try { await window.parishUsers.invite(em, r); logChange("User invited", null, [{f:em, from:"", to:ROLE_LABEL[r]}]); toast(`${em} invited`); $("#inv-email").value = ""; } catch(x){ toast("Couldn't send the invite"); }
+}
+async function onPortalSubmit(e){
+  e.preventDefault(); const em = $("#portal-email").value.trim().toLowerCase(), fid = e.target.dataset.fid;
+  if (!validEmail(em)) { toast("Enter a valid email address"); return; }
+  if ((S.usersList||[]).some(u=>u.email===em)) { toast("This email already has an account in the register"); return; }
+  try { await window.parishUsers.invite(em, "family", fid); logChange("Family portal access given", famById(fid), [{f:"Portal access", from:"", to:em}]); toast(`${em} can now sign in to see this family`); $("#portal-email").value = ""; } catch(x){ toast("Couldn't give access"); }
+}
+function onRoleChange(el){
+  const uid = el.dataset.userRole, r = el.value;
+  window.parishUsers.setRole(uid, r).then(()=>{ toast("Role updated"); logChange("User role changed", null, [{f:nameOf(uid), from:ROLE_LABEL[r==="admin"?"clerk":"admin"], to:ROLE_LABEL[r]}]); }).catch(()=>toast("Couldn't change the role"));
 }
 
 /* ---------- full backup ---------- */
@@ -2994,7 +3039,7 @@ const reqStatus = r => S.decisions[r.id]?.status || "pending";
 const pendingReqs = () => S.requests.filter(r=>reqStatus(r)==="pending").sort((a,b)=>a.requestedAt.localeCompare(b.requestedAt));
 const pendingDeleteFor = fid => pendingReqs().find(r=>r.type==="delete" && r.familyId===fid);
 const approverCount = () => S.approvers.length || 1;
-const isApprover = () => S.isAdmin && (!S.approvers.length || S.approvers.some(a=>a.id===S.me));
+const isApprover = () => S.isAdmin && !isClerk() && (!S.approvers.length || S.approvers.some(a=>a.id===S.me));
 const canDecide = r => isApprover() && (r.requestedBy!==S.me || approverCount()<=1);
 function dur(ms){ ms = Math.max(0, ms); const m = Math.floor(ms/6e4), h = Math.floor(m/60), d = Math.floor(h/24);
   return d ? `${d} d ${h%24} h` : h ? `${h} h ${m%60} min` : `${Math.max(1,m)} min`; }
@@ -3119,7 +3164,7 @@ function approversPanel(){
     ${canEditList ? `<div style="display:grid;gap:8px">
       <div class="search"><input id="appr-q" type="search" placeholder="Find a person by name" value="${esc(S.apprQ)}" autocomplete="off"><button class="small" data-act="appr-add-me">Add myself</button></div>
       ${S.apprHits.length ? `<div>${S.apprHits.map(h=>`<div class="appr-row"><span class="grow">${esc(h.name||"Unnamed")}${h.guest?' <span class="chip off">Guest</span>':""}</span><button class="small" data-act="appr-add" data-id="${esc(h.id)}">Add as approver</button></div>`).join("")}</div>` : ""}
-      <p class="muted" style="margin:0;font-size:.8rem">An approver must have the <b>Admin</b> role under Users. People appear in search once they have signed in at least once.</p></div>` : ""}
+      <p class="muted" style="margin:0;font-size:.8rem">Only a <b>Parish priest (Admin)</b> can be an approver. People appear in search once they have signed in at least once.</p></div>` : ""}
   </div>`;
 }
 async function saveApprovers(list){
@@ -3138,7 +3183,7 @@ route();
   S.isAdmin = user ? !!(await user.canEdit()) : false;
   S.userApi = user; S.me = user ? await user.id() : null;
   document.body.classList.toggle("is-admin", S.isAdmin);
-  $("#role").innerHTML = S.isAdmin ? '<span class="chip good">Admin</span>' : S.canWrite ? '<span class="chip off">Staff</span>' : '<span class="chip off">View only</span>';
+  $("#role").innerHTML = isClerk() ? '<span class="chip off">Clerk</span>' : S.isAdmin ? '<span class="chip good">Parish priest</span>' : '<span class="chip off">View only</span>';
   const timer = setTimeout(()=>{ S.stale = true; render(); }, 10000);
   const done = snap => { if (!snap.metadata.fromCache) { S.stale = false; if (S.loaded.f && S.loaded.p) clearTimeout(timer); } };
   const fail = x => { clearTimeout(timer); S.error = x?.code==="revoked" ? "Your access to the register has changed." : "The register couldn't be loaded. Reload the page to try again."; render(); };
